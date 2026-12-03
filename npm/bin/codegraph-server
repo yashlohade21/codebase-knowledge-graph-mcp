@@ -1,0 +1,40 @@
+#!/usr/bin/env node
+"use strict";
+
+const { execFileSync } = require("child_process");
+const path = require("path");
+const fs = require("fs");
+
+// The real binary is downloaded by postinstall into this same directory
+const binDir = __dirname;
+const platform = process.platform;
+let binName = "codegraph-server";
+
+// On Windows, the binary has no extension (we don't ship .exe via npm bin stub)
+// but the downloaded file would be codegraph-server-windows-amd64.exe
+// For now we just look for the binary name as-is
+const candidates = [
+  path.join(binDir, binName),
+  path.join(binDir, `${binName}.exe`),
+];
+
+let binPath = candidates.find((p) => fs.existsSync(p));
+
+if (!binPath) {
+  console.error(
+    `codegraph-server binary not found. Run "node install.js" in ${path.dirname(binDir)} to download it.`
+  );
+  process.exit(1);
+}
+
+try {
+  const result = execFileSync(binPath, process.argv.slice(2), {
+    stdio: "inherit",
+    env: process.env,
+  });
+} catch (err) {
+  if (err.status !== null) {
+    process.exit(err.status);
+  }
+  throw err;
+}

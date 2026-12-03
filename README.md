@@ -44,17 +44,23 @@ Once indexed, AI agents (or the web UI) can use these tools:
 
 ## Installation
 
-### Option A: Download Binary
+### Option A: npm (Easiest)
+
+```bash
+npm install -g codegraph-server
+```
+
+### Option B: Download Binary
 
 Download the latest release for your platform from the [Releases](https://github.com/yashlohade21/codebase-knowledge-graph-mcp/releases) page.
 
-### Option B: Go Install
+### Option C: Go Install
 
 ```bash
 go install github.com/yashlohade21/codebase-knowledge-graph-mcp/server@latest
 ```
 
-### Option C: Build from Source
+### Option D: Build from Source
 
 ```bash
 git clone https://github.com/yashlohade21/codebase-knowledge-graph-mcp.git
@@ -205,3 +211,9 @@ docker compose -f docker/docker-compose.yml up --build
 - **Local database:** SQLite file at `.codegraph/graph.db` — no external databases
 - **Local only:** Nothing leaves your machine. No external API calls, no telemetry
 - **Clean removal:** Delete the binary and `.codegraph/` directory. Zero trace left
+
+---
+
+## License
+
+MIT - Copyright (c) 2026 Yash Lohade

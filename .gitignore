@@ -26,9 +26,9 @@ web/out/
 .vscode/
 *.swp
 
-# npm package (downloaded binaries)
-npm/bin/codegraph-server
+# npm package (downloaded native binaries, not the JS launcher stub)
 npm/bin/codegraph-server.exe
+npm/bin/codegraph-server-*
 
 # OS
 .DS_Store

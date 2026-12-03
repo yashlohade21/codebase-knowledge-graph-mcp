@@ -18,6 +18,7 @@
     "type": "git",
     "url": "https://github.com/yashlohade21/codebase-knowledge-graph-mcp.git"
   },
+  "author": "Yash Lohade (https://github.com/yashlohade21)",
   "license": "MIT",
   "bin": {
     "codegraph-server": "bin/codegraph-server"
