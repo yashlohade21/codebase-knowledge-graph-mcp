@@ -1,0 +1,33 @@
+{
+  "name": "codegraph-server",
+  "version": "0.2.0",
+  "description": "MCP server that indexes codebases into a queryable knowledge graph. Works with Claude Desktop, Claude Code, Cursor, and any MCP-compatible tool.",
+  "keywords": [
+    "mcp",
+    "code-analysis",
+    "knowledge-graph",
+    "tree-sitter",
+    "claude",
+    "cursor",
+    "codebase",
+    "call-graph",
+    "dead-code"
+  ],
+  "homepage": "https://github.com/yashlohade21/codebase-knowledge-graph-mcp",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/yashlohade21/codebase-knowledge-graph-mcp.git"
+  },
+  "license": "MIT",
+  "bin": {
+    "codegraph-server": "bin/codegraph-server"
+  },
+  "scripts": {
+    "postinstall": "node install.js"
+  },
+  "files": [
+    "bin/",
+    "install.js",
+    "README.md"
+  ]
+}

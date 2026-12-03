@@ -26,6 +26,10 @@ web/out/
 .vscode/
 *.swp
 
+# npm package (downloaded binaries)
+npm/bin/codegraph-server
+npm/bin/codegraph-server.exe
+
 # OS
 .DS_Store
 Thumbs.db
