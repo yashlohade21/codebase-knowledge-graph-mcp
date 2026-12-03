@@ -2,22 +2,22 @@ package graph
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
-
-	"github.com/jackc/pgx/v5/pgxpool"
+	"strings"
 )
 
-// PostgresStore implements Store using PostgreSQL with recursive CTEs
-type PostgresStore struct {
-	pool *pgxpool.Pool
+// SQLiteStore implements Store using SQLite
+type SQLiteStore struct {
+	db *sql.DB
 }
 
-// NewPostgresStore creates a new PostgreSQL-backed store
-func NewPostgresStore(pool *pgxpool.Pool) *PostgresStore {
-	return &PostgresStore{pool: pool}
+// NewSQLiteStore creates a new SQLite-backed store
+func NewSQLiteStore(db *sql.DB) *SQLiteStore {
+	return &SQLiteStore{db: db}
 }
 
-func (s *PostgresStore) GetCallGraph(ctx context.Context, function string, depth int) ([]CallGraphEntry, error) {
+func (s *SQLiteStore) GetCallGraph(ctx context.Context, function string, depth int) ([]CallGraphEntry, error) {
 	query := `
 		WITH RECURSIVE call_tree AS (
 			SELECT n.id, n.kind, n.name, n.qualified_name, n.file_path, n.language,
@@ -25,7 +25,7 @@ func (s *PostgresStore) GetCallGraph(ctx context.Context, function string, depth
 			       COALESCE(n.return_type, '') as return_type,
 			       0 AS depth
 			FROM nodes n
-			WHERE n.qualified_name = $1 OR n.name = $1
+			WHERE n.qualified_name = ? OR n.name = ?
 			UNION ALL
 			SELECT n2.id, n2.kind, n2.name, n2.qualified_name, n2.file_path, n2.language,
 			       n2.line_start, n2.line_end, COALESCE(n2.params, '') as params,
@@ -34,14 +34,14 @@ func (s *PostgresStore) GetCallGraph(ctx context.Context, function string, depth
 			FROM call_tree ct
 			JOIN edges e ON e.source_id = ct.id AND e.kind = 'calls'
 			JOIN nodes n2 ON n2.id = e.target_id
-			WHERE ct.depth < $2
+			WHERE ct.depth < ?
 		)
 		SELECT DISTINCT id, kind, name, qualified_name, file_path, language,
 		       line_start, line_end, params, return_type, depth
 		FROM call_tree
 		ORDER BY depth, name
 	`
-	rows, err := s.pool.Query(ctx, query, function, depth)
+	rows, err := s.db.QueryContext(ctx, query, function, function, depth)
 	if err != nil {
 		return nil, fmt.Errorf("get_call_graph: %w", err)
 	}
@@ -64,7 +64,7 @@ func (s *PostgresStore) GetCallGraph(ctx context.Context, function string, depth
 	return results, rows.Err()
 }
 
-func (s *PostgresStore) GetCallers(ctx context.Context, function string) ([]Node, error) {
+func (s *SQLiteStore) GetCallers(ctx context.Context, function string) ([]Node, error) {
 	query := `
 		SELECT DISTINCT n.id, n.kind, n.name, n.qualified_name, n.file_path, n.language,
 		       n.line_start, n.line_end, COALESCE(n.params, '') as params,
@@ -72,10 +72,10 @@ func (s *PostgresStore) GetCallers(ctx context.Context, function string) ([]Node
 		FROM nodes n
 		JOIN edges e ON e.source_id = n.id AND e.kind = 'calls'
 		JOIN nodes target ON target.id = e.target_id
-		WHERE target.qualified_name = $1 OR target.name = $1
+		WHERE target.qualified_name = ? OR target.name = ?
 		ORDER BY n.file_path, n.line_start
 	`
-	rows, err := s.pool.Query(ctx, query, function)
+	rows, err := s.db.QueryContext(ctx, query, function, function)
 	if err != nil {
 		return nil, fmt.Errorf("get_callers: %w", err)
 	}
@@ -94,8 +94,7 @@ func (s *PostgresStore) GetCallers(ctx context.Context, function string) ([]Node
 	return results, rows.Err()
 }
 
-func (s *PostgresStore) GetChangeImpact(ctx context.Context, function string, changeType string) ([]ImpactEntry, error) {
-	// BFS from the changed node through callers
+func (s *SQLiteStore) GetChangeImpact(ctx context.Context, function string, changeType string) ([]ImpactEntry, error) {
 	maxDepth := 3
 	if changeType == "removal" {
 		maxDepth = 5
@@ -109,7 +108,7 @@ func (s *PostgresStore) GetChangeImpact(ctx context.Context, function string, ch
 			       0 AS depth,
 			       n.qualified_name AS path
 			FROM nodes n
-			WHERE n.qualified_name = $1 OR n.name = $1
+			WHERE n.qualified_name = ? OR n.name = ?
 			UNION ALL
 			SELECT n2.id, n2.kind, n2.name, n2.qualified_name, n2.file_path, n2.language,
 			       n2.line_start, n2.line_end, COALESCE(n2.params, '') as params,
@@ -119,7 +118,7 @@ func (s *PostgresStore) GetChangeImpact(ctx context.Context, function string, ch
 			FROM impact i
 			JOIN edges e ON e.target_id = i.id AND e.kind = 'calls'
 			JOIN nodes n2 ON n2.id = e.source_id
-			WHERE i.depth < $2
+			WHERE i.depth < ?
 		)
 		SELECT DISTINCT id, kind, name, qualified_name, file_path, language,
 		       line_start, line_end, params, return_type, depth, path
@@ -127,7 +126,7 @@ func (s *PostgresStore) GetChangeImpact(ctx context.Context, function string, ch
 		WHERE depth > 0
 		ORDER BY depth, name
 	`
-	rows, err := s.pool.Query(ctx, query, function, maxDepth)
+	rows, err := s.db.QueryContext(ctx, query, function, function, maxDepth)
 	if err != nil {
 		return nil, fmt.Errorf("get_change_impact: %w", err)
 	}
@@ -147,7 +146,6 @@ func (s *PostgresStore) GetChangeImpact(ctx context.Context, function string, ch
 			return nil, fmt.Errorf("scan impact: %w", err)
 		}
 
-		// Assign severity based on depth and change type
 		switch {
 		case depth == 1:
 			entry.Severity = "high"
@@ -157,7 +155,6 @@ func (s *PostgresStore) GetChangeImpact(ctx context.Context, function string, ch
 			entry.Severity = "low"
 		}
 
-		// Test files are always low severity
 		if isTestFile(entry.Node.FilePath) {
 			entry.Severity = "low"
 		}
@@ -167,14 +164,14 @@ func (s *PostgresStore) GetChangeImpact(ctx context.Context, function string, ch
 	return results, rows.Err()
 }
 
-func (s *PostgresStore) FindDeadCode(ctx context.Context, scope string) ([]Node, error) {
+func (s *SQLiteStore) FindDeadCode(ctx context.Context, scope string) ([]Node, error) {
 	query := `
 		SELECT n.id, n.kind, n.name, n.qualified_name, n.file_path, n.language,
 		       n.line_start, n.line_end, COALESCE(n.params, '') as params,
 		       COALESCE(n.return_type, '') as return_type
 		FROM nodes n
 		WHERE n.kind IN ('function', 'method')
-		  AND ($1 = '' OR n.file_path LIKE $1 || '%')
+		  AND (? = '' OR n.file_path LIKE ? || '%')
 		  AND n.name NOT LIKE '\_%'
 		  AND n.name NOT IN ('main', '__init__', 'setup', 'teardown')
 		  AND NOT EXISTS (
@@ -182,7 +179,7 @@ func (s *PostgresStore) FindDeadCode(ctx context.Context, scope string) ([]Node,
 		  )
 		ORDER BY n.file_path, n.line_start
 	`
-	rows, err := s.pool.Query(ctx, query, scope)
+	rows, err := s.db.QueryContext(ctx, query, scope, scope)
 	if err != nil {
 		return nil, fmt.Errorf("find_dead_code: %w", err)
 	}
@@ -201,16 +198,15 @@ func (s *PostgresStore) FindDeadCode(ctx context.Context, scope string) ([]Node,
 	return results, rows.Err()
 }
 
-func (s *PostgresStore) GetDependencyCycles(ctx context.Context, scope string) ([]CycleEntry, error) {
-	// Load all edges into memory and run Tarjan's SCC
+func (s *SQLiteStore) GetDependencyCycles(ctx context.Context, scope string) ([]CycleEntry, error) {
 	query := `
 		SELECT e.source_id, e.target_id, e.kind
 		FROM edges e
 		JOIN nodes ns ON ns.id = e.source_id
 		WHERE e.target_id IS NOT NULL
-		  AND ($1 = '' OR ns.file_path LIKE $1 || '%')
+		  AND (? = '' OR ns.file_path LIKE ? || '%')
 	`
-	rows, err := s.pool.Query(ctx, query, scope)
+	rows, err := s.db.QueryContext(ctx, query, scope, scope)
 	if err != nil {
 		return nil, fmt.Errorf("get_cycles edges: %w", err)
 	}
@@ -232,16 +228,13 @@ func (s *PostgresStore) GetDependencyCycles(ctx context.Context, scope string) (
 		return nil, err
 	}
 
-	// Run Tarjan's
 	sccs := tarjanSCC(adjList, nodeIDs)
 
-	// Only keep SCCs with more than 1 node (actual cycles)
 	var cycles []CycleEntry
 	for _, scc := range sccs {
 		if len(scc) <= 1 {
 			continue
 		}
-		// Fetch node details
 		nodes, err := s.getNodesByIDs(ctx, scc)
 		if err != nil {
 			return nil, err
@@ -251,8 +244,7 @@ func (s *PostgresStore) GetDependencyCycles(ctx context.Context, scope string) (
 	return cycles, nil
 }
 
-func (s *PostgresStore) GetCriticalFiles(ctx context.Context, topN int) ([]CriticalFile, error) {
-	// Load file-level dependency edges and run PageRank
+func (s *SQLiteStore) GetCriticalFiles(ctx context.Context, topN int) ([]CriticalFile, error) {
 	query := `
 		SELECT DISTINCT ns.file_path AS src_file, nt.file_path AS tgt_file
 		FROM edges e
@@ -261,7 +253,7 @@ func (s *PostgresStore) GetCriticalFiles(ctx context.Context, topN int) ([]Criti
 		WHERE e.kind IN ('calls', 'imports')
 		  AND ns.file_path != nt.file_path
 	`
-	rows, err := s.pool.Query(ctx, query)
+	rows, err := s.db.QueryContext(ctx, query)
 	if err != nil {
 		return nil, fmt.Errorf("get_critical_files: %w", err)
 	}
@@ -285,10 +277,8 @@ func (s *PostgresStore) GetCriticalFiles(ctx context.Context, topN int) ([]Criti
 		return nil, err
 	}
 
-	// Run PageRank
 	scores := pageRank(fileEdges, allFiles, 20, 0.85)
 
-	// Sort and return top N
 	type fileScore struct {
 		file  string
 		score float64
@@ -297,7 +287,6 @@ func (s *PostgresStore) GetCriticalFiles(ctx context.Context, topN int) ([]Criti
 	for file, score := range scores {
 		sorted = append(sorted, fileScore{file, score})
 	}
-	// Simple insertion sort (small dataset)
 	for i := 1; i < len(sorted); i++ {
 		for j := i; j > 0 && sorted[j].score > sorted[j-1].score; j-- {
 			sorted[j], sorted[j-1] = sorted[j-1], sorted[j]
@@ -319,19 +308,24 @@ func (s *PostgresStore) GetCriticalFiles(ctx context.Context, topN int) ([]Criti
 	return results, nil
 }
 
-func (s *PostgresStore) SearchSymbols(ctx context.Context, query string, kind string) ([]SearchResult, error) {
+func (s *SQLiteStore) SearchSymbols(ctx context.Context, query string, kind string) ([]SearchResult, error) {
+	// SQLite doesn't have pg_trgm, so use LIKE for matching and Go-side scoring
+	likePattern := "%" + query + "%"
 	sqlQuery := `
 		SELECT n.id, n.kind, n.name, n.qualified_name, n.file_path, n.language,
 		       n.line_start, n.line_end, COALESCE(n.params, '') as params,
-		       COALESCE(n.return_type, '') as return_type,
-		       similarity(n.name, $1) AS sim
+		       COALESCE(n.return_type, '') as return_type
 		FROM nodes n
-		WHERE n.name % $1
-		  AND ($2 = '' OR n.kind = $2)
-		ORDER BY sim DESC
+		WHERE n.name LIKE ?
+		  AND (? = '' OR n.kind = ?)
+		ORDER BY
+		  CASE WHEN n.name = ? THEN 0
+		       WHEN n.name LIKE ? || '%' THEN 1
+		       ELSE 2 END,
+		  LENGTH(n.name)
 		LIMIT 20
 	`
-	rows, err := s.pool.Query(ctx, sqlQuery, query, kind)
+	rows, err := s.db.QueryContext(ctx, sqlQuery, likePattern, kind, kind, query, query)
 	if err != nil {
 		return nil, fmt.Errorf("search_symbols: %w", err)
 	}
@@ -342,23 +336,24 @@ func (s *PostgresStore) SearchSymbols(ctx context.Context, query string, kind st
 		var r SearchResult
 		err := rows.Scan(&r.Node.ID, &r.Node.Kind, &r.Node.Name, &r.Node.QualifiedName,
 			&r.Node.FilePath, &r.Node.Language, &r.Node.LineStart, &r.Node.LineEnd,
-			&r.Node.Params, &r.Node.ReturnType, &r.Similarity)
+			&r.Node.Params, &r.Node.ReturnType)
 		if err != nil {
 			return nil, fmt.Errorf("scan search: %w", err)
 		}
+		r.Similarity = levenshteinSimilarity(strings.ToLower(query), strings.ToLower(r.Node.Name))
 		results = append(results, r)
 	}
 	return results, rows.Err()
 }
 
-func (s *PostgresStore) GetFullGraph(ctx context.Context) ([]Node, []Edge, error) {
+func (s *SQLiteStore) GetFullGraph(ctx context.Context) ([]Node, []Edge, error) {
 	nodeQuery := `
 		SELECT id, kind, name, qualified_name, file_path, language,
 		       line_start, line_end, COALESCE(params, '') as params,
 		       COALESCE(return_type, '') as return_type
 		FROM nodes ORDER BY id
 	`
-	rows, err := s.pool.Query(ctx, nodeQuery)
+	rows, err := s.db.QueryContext(ctx, nodeQuery)
 	if err != nil {
 		return nil, nil, fmt.Errorf("get_full_graph nodes: %w", err)
 	}
@@ -381,7 +376,7 @@ func (s *PostgresStore) GetFullGraph(ctx context.Context) ([]Node, []Edge, error
 		SELECT id, kind, source_id, target_id
 		FROM edges WHERE target_id IS NOT NULL ORDER BY id
 	`
-	eRows, err := s.pool.Query(ctx, edgeQuery)
+	eRows, err := s.db.QueryContext(ctx, edgeQuery)
 	if err != nil {
 		return nil, nil, fmt.Errorf("get_full_graph edges: %w", err)
 	}
@@ -398,15 +393,14 @@ func (s *PostgresStore) GetFullGraph(ctx context.Context) ([]Node, []Edge, error
 	return nodes, edges, eRows.Err()
 }
 
-func (s *PostgresStore) GetStats(ctx context.Context) (*Stats, error) {
+func (s *SQLiteStore) GetStats(ctx context.Context) (*Stats, error) {
 	stats := &Stats{
 		NodesByKind:       make(map[string]int),
 		EdgesByKind:       make(map[string]int),
 		LanguageBreakdown: make(map[string]int),
 	}
 
-	// Nodes by kind
-	rows, err := s.pool.Query(ctx, `SELECT kind, COUNT(*)::int FROM nodes GROUP BY kind`)
+	rows, err := s.db.QueryContext(ctx, `SELECT kind, COUNT(*) FROM nodes GROUP BY kind`)
 	if err != nil {
 		return nil, fmt.Errorf("stats nodes_by_kind: %w", err)
 	}
@@ -422,8 +416,7 @@ func (s *PostgresStore) GetStats(ctx context.Context) (*Stats, error) {
 	}
 	rows.Close()
 
-	// Edges by kind
-	rows, err = s.pool.Query(ctx, `SELECT kind, COUNT(*)::int FROM edges WHERE target_id IS NOT NULL GROUP BY kind`)
+	rows, err = s.db.QueryContext(ctx, `SELECT kind, COUNT(*) FROM edges WHERE target_id IS NOT NULL GROUP BY kind`)
 	if err != nil {
 		return nil, fmt.Errorf("stats edges_by_kind: %w", err)
 	}
@@ -439,8 +432,7 @@ func (s *PostgresStore) GetStats(ctx context.Context) (*Stats, error) {
 	}
 	rows.Close()
 
-	// Language breakdown
-	rows, err = s.pool.Query(ctx, `SELECT language, COUNT(*)::int FROM nodes GROUP BY language`)
+	rows, err = s.db.QueryContext(ctx, `SELECT language, COUNT(*) FROM nodes GROUP BY language`)
 	if err != nil {
 		return nil, fmt.Errorf("stats language: %w", err)
 	}
@@ -458,17 +450,24 @@ func (s *PostgresStore) GetStats(ctx context.Context) (*Stats, error) {
 	return stats, nil
 }
 
-func (s *PostgresStore) getNodesByIDs(ctx context.Context, ids []int64) ([]Node, error) {
+func (s *SQLiteStore) getNodesByIDs(ctx context.Context, ids []int64) ([]Node, error) {
 	if len(ids) == 0 {
 		return nil, nil
 	}
-	query := `
+	placeholders := make([]string, len(ids))
+	args := make([]interface{}, len(ids))
+	for i, id := range ids {
+		placeholders[i] = "?"
+		args[i] = id
+	}
+	query := fmt.Sprintf(`
 		SELECT id, kind, name, qualified_name, file_path, language,
 		       line_start, line_end, COALESCE(params, '') as params,
 		       COALESCE(return_type, '') as return_type
-		FROM nodes WHERE id = ANY($1)
-	`
-	rows, err := s.pool.Query(ctx, query, ids)
+		FROM nodes WHERE id IN (%s)
+	`, strings.Join(placeholders, ","))
+
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("get_nodes_by_ids: %w", err)
 	}
@@ -494,4 +493,40 @@ func isTestFile(path string) bool {
 	return path[:5] == "test_" || path[:5] == "tests" ||
 		path[len(path)-8:] == "_test.py" || path[len(path)-8:] == "_test.go" ||
 		path[len(path)-8:] == ".test.ts" || path[len(path)-8:] == ".spec.ts"
+}
+
+// levenshteinSimilarity returns a similarity score between 0 and 1
+func levenshteinSimilarity(a, b string) float64 {
+	if a == b {
+		return 1.0
+	}
+	la, lb := len(a), len(b)
+	if la == 0 || lb == 0 {
+		return 0.0
+	}
+
+	// Levenshtein distance
+	d := make([][]int, la+1)
+	for i := range d {
+		d[i] = make([]int, lb+1)
+		d[i][0] = i
+	}
+	for j := 1; j <= lb; j++ {
+		d[0][j] = j
+	}
+	for i := 1; i <= la; i++ {
+		for j := 1; j <= lb; j++ {
+			cost := 1
+			if a[i-1] == b[j-1] {
+				cost = 0
+			}
+			d[i][j] = min(d[i-1][j]+1, min(d[i][j-1]+1, d[i-1][j-1]+cost))
+		}
+	}
+
+	maxLen := la
+	if lb > maxLen {
+		maxLen = lb
+	}
+	return 1.0 - float64(d[la][lb])/float64(maxLen)
 }

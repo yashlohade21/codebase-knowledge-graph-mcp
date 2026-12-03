@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
 	"strings"
 
 	"github.com/yashlohade21/codebase-knowledge-graph-mcp/server/graph"
@@ -140,7 +141,11 @@ func (h *HTTPHandler) handleIndex(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.Path == "" {
-		req.Path = "/codebase"
+		cwd, err := os.Getwd()
+		if err != nil {
+			cwd = "."
+		}
+		req.Path = cwd
 	}
 
 	if err := h.indexer.StartJob(req.Path, req.Languages); err != nil {

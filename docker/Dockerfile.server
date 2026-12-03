@@ -1,15 +1,25 @@
-FROM golang:1.25-alpine AS builder
+# Stage 1: Build web UI static files
+FROM node:22-alpine AS web-builder
+WORKDIR /app/web
+COPY web/package.json web/package-lock.json* ./
+RUN npm install
+COPY web/ .
+RUN npm run build
 
+# Stage 2: Build Go binary (with CGO for tree-sitter)
+FROM golang:1.25 AS go-builder
 WORKDIR /app
 COPY server/go.mod server/go.sum ./server/
 WORKDIR /app/server
 RUN go mod download
-
 COPY server/ .
-RUN CGO_ENABLED=0 go build -o /codegraph-server .
+# Copy web static export into server for embedding
+COPY --from=web-builder /app/web/out ./web/out
+RUN CGO_ENABLED=1 go build -o /codegraph-server .
 
-FROM alpine:3.21
-RUN apk add --no-cache ca-certificates
-COPY --from=builder /codegraph-server /usr/local/bin/codegraph-server
+# Stage 3: Runtime
+FROM debian:bookworm-slim
+RUN apt-get update && apt-get install -y ca-certificates && rm -rf /var/lib/apt/lists/*
+COPY --from=go-builder /codegraph-server /usr/local/bin/codegraph-server
 EXPOSE 8080
 ENTRYPOINT ["codegraph-server"]

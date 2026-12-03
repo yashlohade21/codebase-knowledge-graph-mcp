@@ -3,19 +3,28 @@ package main
 import (
 	"bufio"
 	"context"
+	"database/sql"
+	"embed"
 	"encoding/json"
+	"flag"
 	"fmt"
+	"io/fs"
 	"log"
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 
-	"github.com/jackc/pgx/v5/pgxpool"
+	_ "modernc.org/sqlite"
+
 	"github.com/yashlohade21/codebase-knowledge-graph-mcp/server/graph"
 	"github.com/yashlohade21/codebase-knowledge-graph-mcp/server/handlers"
 	"github.com/yashlohade21/codebase-knowledge-graph-mcp/server/indexer"
 )
+
+//go:embed all:web/out
+var webFS embed.FS
 
 // JSON-RPC types
 type jsonRPCRequest struct {
@@ -38,54 +47,82 @@ type rpcError struct {
 }
 
 func main() {
-	dbURL := os.Getenv("DATABASE_URL")
-	if dbURL == "" {
-		dbURL = "postgresql://codegraph:codegraph@localhost:5432/codegraph"
+	dbPath := flag.String("db", "", "Path to SQLite database (default: .codegraph/graph.db)")
+	httpPort := flag.String("port", "", "HTTP port (default: 8080)")
+	flag.Parse()
+
+	// Determine DB path
+	dbFile := *dbPath
+	if dbFile == "" {
+		dbFile = os.Getenv("CODEGRAPH_DB")
+	}
+	if dbFile == "" {
+		dir := ".codegraph"
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			log.Fatalf("Failed to create .codegraph directory: %v", err)
+		}
+		dbFile = filepath.Join(dir, "graph.db")
+	}
+
+	// Determine HTTP port
+	port := *httpPort
+	if port == "" {
+		port = os.Getenv("HTTP_PORT")
+	}
+	if port == "" {
+		port = "8080"
+	}
+
+	// Open SQLite with WAL mode
+	db, err := sql.Open("sqlite", dbFile+"?_pragma=journal_mode(WAL)&_pragma=foreign_keys(ON)")
+	if err != nil {
+		log.Fatalf("Failed to open database: %v", err)
+	}
+	defer db.Close()
+
+	// Verify connection
+	if err := db.Ping(); err != nil {
+		log.Fatalf("Failed to ping database: %v", err)
 	}
 
 	ctx := context.Background()
 
-	pool, err := pgxpool.New(ctx, dbURL)
-	if err != nil {
-		log.Fatalf("Failed to connect to database: %v", err)
-	}
-	defer pool.Close()
-
-	if err := pool.Ping(ctx); err != nil {
-		log.Fatalf("Failed to ping database: %v", err)
-	}
-
-	// Run migrations to ensure schema exists
-	if err := graph.RunMigrations(ctx, pool); err != nil {
+	// Run migrations
+	if err := graph.RunMigrations(ctx, db); err != nil {
 		log.Fatalf("Failed to run migrations: %v", err)
 	}
 
-	store := graph.NewPostgresStore(pool)
+	store := graph.NewSQLiteStore(db)
 	handler := handlers.NewHandler(store)
-	idxManager := indexer.NewManager(dbURL)
+	idxManager := indexer.NewManager(db)
 
 	log.SetOutput(os.Stderr)
 
-	// Launch HTTP REST API server for web UI
-	httpPort := os.Getenv("HTTP_PORT")
-	if httpPort == "" {
-		httpPort = "8080"
-	}
+	// Set up HTTP server with API routes and embedded static files
 	httpHandler := handlers.NewHTTPHandler(store, handler, idxManager)
 	mux := http.NewServeMux()
 	httpHandler.RegisterRoutes(mux)
+
+	// Serve embedded web UI for non-API routes
+	webSubFS, err := fs.Sub(webFS, "web/out")
+	if err != nil {
+		log.Printf("Warning: embedded web UI not available: %v", err)
+	} else {
+		fileServer := http.FileServer(http.FS(webSubFS))
+		mux.Handle("/", fileServer)
+	}
+
 	go func() {
-		log.Printf("HTTP API server listening on :%s", httpPort)
-		if err := http.ListenAndServe(":"+httpPort, mux); err != nil {
+		log.Printf("HTTP server listening on :%s", port)
+		if err := http.ListenAndServe(":"+port, mux); err != nil {
 			log.Printf("HTTP server error: %v", err)
 		}
 	}()
 
-	log.Println("Codebase Knowledge Graph MCP server started (stdio + HTTP)")
+	log.Printf("Codebase Knowledge Graph MCP server started (stdio + HTTP)")
+	log.Printf("Database: %s", dbFile)
 
-	// Read MCP requests from stdin in a goroutine.
-	// When stdin closes (e.g. Docker without -i, or web-only mode),
-	// the server stays alive serving HTTP.
+	// Read MCP requests from stdin
 	stdinDone := make(chan struct{})
 	go func() {
 		defer close(stdinDone)
@@ -118,7 +155,7 @@ func main() {
 		log.Println("stdin closed, HTTP server still running")
 	}()
 
-	// Wait for SIGINT/SIGTERM to exit gracefully.
+	// Wait for SIGINT/SIGTERM
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 	<-sigCh
@@ -138,13 +175,12 @@ func handleRequest(ctx context.Context, handler *handlers.Handler, req jsonRPCRe
 				},
 				"serverInfo": map[string]interface{}{
 					"name":    "codebase-knowledge-graph",
-					"version": "0.1.0",
+					"version": "0.2.0",
 				},
 			},
 		}
 
 	case "notifications/initialized":
-		// No response needed for notifications
 		return jsonRPCResponse{JSONRPC: "2.0", ID: req.ID, Result: map[string]interface{}{}}
 
 	case "tools/list":

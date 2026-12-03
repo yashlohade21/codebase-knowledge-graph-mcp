@@ -3,6 +3,10 @@ indexer/target/
 
 # Go
 server/codegraph-server
+server/web/out/
+
+# SQLite database
+.codegraph/
 
 # Node / Next.js
 web/node_modules/

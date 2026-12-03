@@ -1,10 +1,9 @@
 package indexer
 
 import (
-	"bufio"
+	"context"
+	"database/sql"
 	"fmt"
-	"os/exec"
-	"strings"
 	"sync"
 	"time"
 )
@@ -28,10 +27,9 @@ type Status struct {
 	Error     string   `json:"error,omitempty"`
 }
 
-// Manager manages indexer child process execution
+// Manager manages indexer job execution
 type Manager struct {
-	dbURL      string
-	indexerBin string
+	db *sql.DB
 
 	mu      sync.Mutex
 	state   JobState
@@ -39,27 +37,20 @@ type Manager struct {
 	started string
 	ended   string
 	lastErr string
-	cmd     *exec.Cmd
-	cancel  func()
+	cancel  context.CancelFunc
 }
 
 const maxOutputLines = 200
 
 // NewManager creates a new indexer manager
-func NewManager(dbURL string) *Manager {
-	// Try to find the indexer binary
-	bin := "codegraph-indexer"
-	if path, err := exec.LookPath("codegraph-indexer"); err == nil {
-		bin = path
-	}
+func NewManager(db *sql.DB) *Manager {
 	return &Manager{
-		dbURL:      dbURL,
-		indexerBin: bin,
-		state:      JobIdle,
+		db:    db,
+		state: JobIdle,
 	}
 }
 
-// StartJob spawns the indexer binary as a child process
+// StartJob runs the indexer in a goroutine
 func (m *Manager) StartJob(path string, languages []string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -68,55 +59,18 @@ func (m *Manager) StartJob(path string, languages []string) error {
 		return fmt.Errorf("indexing already in progress")
 	}
 
-	// Validate path
-	if !strings.HasPrefix(path, "/") {
-		return fmt.Errorf("path must be absolute")
-	}
+	ctx, cancel := context.WithCancel(context.Background())
 
-	args := []string{
-		"--path", path,
-		"--db-url", m.dbURL,
-	}
-	if len(languages) > 0 {
-		args = append(args, "--languages", strings.Join(languages, ","))
-	}
-
-	cmd := exec.Command(m.indexerBin, args...)
-	// Merge stdout and stderr
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return fmt.Errorf("stdout pipe: %w", err)
-	}
-	cmd.Stderr = cmd.Stdout
-
-	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("start indexer: %w", err)
-	}
-
-	m.cmd = cmd
 	m.state = JobRunning
 	m.output = []string{}
 	m.started = time.Now().UTC().Format(time.RFC3339)
 	m.ended = ""
 	m.lastErr = ""
-	m.cancel = func() {
-		_ = cmd.Process.Kill()
-	}
+	m.cancel = cancel
 
-	// Read output in background
 	go func() {
-		scanner := bufio.NewScanner(stdout)
-		for scanner.Scan() {
-			line := scanner.Text()
-			m.mu.Lock()
-			if len(m.output) >= maxOutputLines {
-				m.output = m.output[1:]
-			}
-			m.output = append(m.output, line)
-			m.mu.Unlock()
-		}
+		err := IndexDirectory(ctx, m.db, path, languages, m.addOutput)
 
-		err := cmd.Wait()
 		m.mu.Lock()
 		m.ended = time.Now().UTC().Format(time.RFC3339)
 		if err != nil {
@@ -125,12 +79,20 @@ func (m *Manager) StartJob(path string, languages []string) error {
 		} else {
 			m.state = JobDone
 		}
-		m.cmd = nil
 		m.cancel = nil
 		m.mu.Unlock()
 	}()
 
 	return nil
+}
+
+func (m *Manager) addOutput(line string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(m.output) >= maxOutputLines {
+		m.output = m.output[1:]
+	}
+	m.output = append(m.output, line)
 }
 
 // GetStatus returns the current job status
@@ -150,7 +112,7 @@ func (m *Manager) GetStatus() Status {
 	}
 }
 
-// CancelJob kills the running indexer process
+// CancelJob stops the running indexer
 func (m *Manager) CancelJob() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
