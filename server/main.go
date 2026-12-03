@@ -6,11 +6,15 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/yashlohade21/codebase-knowledge-graph-mcp/server/graph"
 	"github.com/yashlohade21/codebase-knowledge-graph-mcp/server/handlers"
+	"github.com/yashlohade21/codebase-knowledge-graph-mcp/server/indexer"
 )
 
 // JSON-RPC types
@@ -53,37 +57,67 @@ func main() {
 
 	store := graph.NewPostgresStore(pool)
 	handler := handlers.NewHandler(store)
+	idxManager := indexer.NewManager(dbURL)
 
 	log.SetOutput(os.Stderr)
-	log.Println("Codebase Knowledge Graph MCP server started (stdio)")
 
-	scanner := bufio.NewScanner(os.Stdin)
-	// Increase max token size for large requests
-	scanner.Buffer(make([]byte, 0, 1024*1024), 1024*1024)
+	// Launch HTTP REST API server for web UI
+	httpPort := os.Getenv("HTTP_PORT")
+	if httpPort == "" {
+		httpPort = "8080"
+	}
+	httpHandler := handlers.NewHTTPHandler(store, handler, idxManager)
+	mux := http.NewServeMux()
+	httpHandler.RegisterRoutes(mux)
+	go func() {
+		log.Printf("HTTP API server listening on :%s", httpPort)
+		if err := http.ListenAndServe(":"+httpPort, mux); err != nil {
+			log.Printf("HTTP server error: %v", err)
+		}
+	}()
 
-	for scanner.Scan() {
-		line := scanner.Bytes()
-		if len(line) == 0 {
-			continue
+	log.Println("Codebase Knowledge Graph MCP server started (stdio + HTTP)")
+
+	// Read MCP requests from stdin in a goroutine.
+	// When stdin closes (e.g. Docker without -i, or web-only mode),
+	// the server stays alive serving HTTP.
+	stdinDone := make(chan struct{})
+	go func() {
+		defer close(stdinDone)
+		scanner := bufio.NewScanner(os.Stdin)
+		scanner.Buffer(make([]byte, 0, 1024*1024), 1024*1024)
+
+		for scanner.Scan() {
+			line := scanner.Bytes()
+			if len(line) == 0 {
+				continue
+			}
+
+			var req jsonRPCRequest
+			if err := json.Unmarshal(line, &req); err != nil {
+				writeResponse(jsonRPCResponse{
+					JSONRPC: "2.0",
+					ID:      nil,
+					Error:   &rpcError{Code: -32700, Message: "Parse error"},
+				})
+				continue
+			}
+
+			resp := handleRequest(ctx, handler, req)
+			writeResponse(resp)
 		}
 
-		var req jsonRPCRequest
-		if err := json.Unmarshal(line, &req); err != nil {
-			writeResponse(jsonRPCResponse{
-				JSONRPC: "2.0",
-				ID:      nil,
-				Error:   &rpcError{Code: -32700, Message: "Parse error"},
-			})
-			continue
+		if err := scanner.Err(); err != nil {
+			log.Printf("stdin read error: %v", err)
 		}
+		log.Println("stdin closed, HTTP server still running")
+	}()
 
-		resp := handleRequest(ctx, handler, req)
-		writeResponse(resp)
-	}
-
-	if err := scanner.Err(); err != nil {
-		log.Fatalf("stdin read error: %v", err)
-	}
+	// Wait for SIGINT/SIGTERM to exit gracefully.
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
+	<-sigCh
+	log.Println("Shutting down")
 }
 
 func handleRequest(ctx context.Context, handler *handlers.Handler, req jsonRPCRequest) jsonRPCResponse {

@@ -55,6 +55,15 @@ type SearchResult struct {
 	Similarity float64 `json:"similarity"`
 }
 
+// Stats holds aggregate counts for the dashboard
+type Stats struct {
+	NodesByKind     map[string]int `json:"nodes_by_kind"`
+	EdgesByKind     map[string]int `json:"edges_by_kind"`
+	LanguageBreakdown map[string]int `json:"language_breakdown"`
+	TotalNodes      int            `json:"total_nodes"`
+	TotalEdges      int            `json:"total_edges"`
+}
+
 // Store defines the graph query interface
 type Store interface {
 	GetCallGraph(ctx context.Context, function string, depth int) ([]CallGraphEntry, error)
@@ -64,4 +73,6 @@ type Store interface {
 	GetDependencyCycles(ctx context.Context, scope string) ([]CycleEntry, error)
 	GetCriticalFiles(ctx context.Context, topN int) ([]CriticalFile, error)
 	SearchSymbols(ctx context.Context, query string, kind string) ([]SearchResult, error)
+	GetFullGraph(ctx context.Context) ([]Node, []Edge, error)
+	GetStats(ctx context.Context) (*Stats, error)
 }

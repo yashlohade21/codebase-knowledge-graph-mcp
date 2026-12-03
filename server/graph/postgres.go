@@ -351,6 +351,113 @@ func (s *PostgresStore) SearchSymbols(ctx context.Context, query string, kind st
 	return results, rows.Err()
 }
 
+func (s *PostgresStore) GetFullGraph(ctx context.Context) ([]Node, []Edge, error) {
+	nodeQuery := `
+		SELECT id, kind, name, qualified_name, file_path, language,
+		       line_start, line_end, COALESCE(params, '') as params,
+		       COALESCE(return_type, '') as return_type
+		FROM nodes ORDER BY id
+	`
+	rows, err := s.pool.Query(ctx, nodeQuery)
+	if err != nil {
+		return nil, nil, fmt.Errorf("get_full_graph nodes: %w", err)
+	}
+	defer rows.Close()
+
+	var nodes []Node
+	for rows.Next() {
+		var n Node
+		if err := rows.Scan(&n.ID, &n.Kind, &n.Name, &n.QualifiedName, &n.FilePath,
+			&n.Language, &n.LineStart, &n.LineEnd, &n.Params, &n.ReturnType); err != nil {
+			return nil, nil, fmt.Errorf("scan node: %w", err)
+		}
+		nodes = append(nodes, n)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, nil, err
+	}
+
+	edgeQuery := `
+		SELECT id, kind, source_id, target_id
+		FROM edges WHERE target_id IS NOT NULL ORDER BY id
+	`
+	eRows, err := s.pool.Query(ctx, edgeQuery)
+	if err != nil {
+		return nil, nil, fmt.Errorf("get_full_graph edges: %w", err)
+	}
+	defer eRows.Close()
+
+	var edges []Edge
+	for eRows.Next() {
+		var e Edge
+		if err := eRows.Scan(&e.ID, &e.Kind, &e.SourceID, &e.TargetID); err != nil {
+			return nil, nil, fmt.Errorf("scan edge: %w", err)
+		}
+		edges = append(edges, e)
+	}
+	return nodes, edges, eRows.Err()
+}
+
+func (s *PostgresStore) GetStats(ctx context.Context) (*Stats, error) {
+	stats := &Stats{
+		NodesByKind:       make(map[string]int),
+		EdgesByKind:       make(map[string]int),
+		LanguageBreakdown: make(map[string]int),
+	}
+
+	// Nodes by kind
+	rows, err := s.pool.Query(ctx, `SELECT kind, COUNT(*)::int FROM nodes GROUP BY kind`)
+	if err != nil {
+		return nil, fmt.Errorf("stats nodes_by_kind: %w", err)
+	}
+	for rows.Next() {
+		var kind string
+		var count int
+		if err := rows.Scan(&kind, &count); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		stats.NodesByKind[kind] = count
+		stats.TotalNodes += count
+	}
+	rows.Close()
+
+	// Edges by kind
+	rows, err = s.pool.Query(ctx, `SELECT kind, COUNT(*)::int FROM edges WHERE target_id IS NOT NULL GROUP BY kind`)
+	if err != nil {
+		return nil, fmt.Errorf("stats edges_by_kind: %w", err)
+	}
+	for rows.Next() {
+		var kind string
+		var count int
+		if err := rows.Scan(&kind, &count); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		stats.EdgesByKind[kind] = count
+		stats.TotalEdges += count
+	}
+	rows.Close()
+
+	// Language breakdown
+	rows, err = s.pool.Query(ctx, `SELECT language, COUNT(*)::int FROM nodes GROUP BY language`)
+	if err != nil {
+		return nil, fmt.Errorf("stats language: %w", err)
+	}
+	for rows.Next() {
+		var lang string
+		var count int
+		if err := rows.Scan(&lang, &count); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		stats.LanguageBreakdown[lang] = count
+	}
+	rows.Close()
+
+	return stats, nil
+}
+
 func (s *PostgresStore) getNodesByIDs(ctx context.Context, ids []int64) ([]Node, error) {
 	if len(ids) == 0 {
 		return nil, nil
