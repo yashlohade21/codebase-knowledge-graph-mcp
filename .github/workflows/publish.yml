@@ -1,4 +1,4 @@
-name: Build & Publish Docker Images
+name: Build & Publish Docker Image
 
 on:
   push:
@@ -8,6 +8,7 @@ on:
 env:
   REGISTRY: ghcr.io
   OWNER: ${{ github.repository_owner }}
+  IMAGE: codebase-knowledge-graph-mcp
 
 jobs:
   build-and-push:
@@ -15,13 +16,6 @@ jobs:
     permissions:
       contents: read
       packages: write
-    strategy:
-      matrix:
-        include:
-          - image: codebase-knowledge-graph-mcp-server
-            dockerfile: docker/Dockerfile.combined
-          - image: codebase-knowledge-graph-mcp-web
-            dockerfile: docker/Dockerfile.web
     steps:
       - uses: actions/checkout@v4
 
@@ -36,7 +30,7 @@ jobs:
         id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ${{ env.REGISTRY }}/${{ env.OWNER }}/${{ matrix.image }}
+          images: ${{ env.REGISTRY }}/${{ env.OWNER }}/${{ env.IMAGE }}
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
             type=sha,prefix=
@@ -46,7 +40,7 @@ jobs:
         uses: docker/build-push-action@v5
         with:
           context: .
-          file: ${{ matrix.dockerfile }}
+          file: docker/Dockerfile.server
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}

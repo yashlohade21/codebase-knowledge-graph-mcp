@@ -7,7 +7,7 @@ COPY web/ .
 RUN npm run build
 
 # Stage 2: Build Go binary (with CGO for tree-sitter)
-FROM golang:1.25 AS go-builder
+FROM golang:1.26 AS go-builder
 WORKDIR /app
 COPY server/go.mod server/go.sum ./server/
 WORKDIR /app/server
