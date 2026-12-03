@@ -55,6 +55,11 @@ func main() {
 		log.Fatalf("Failed to ping database: %v", err)
 	}
 
+	// Run migrations to ensure schema exists
+	if err := graph.RunMigrations(ctx, pool); err != nil {
+		log.Fatalf("Failed to run migrations: %v", err)
+	}
+
 	store := graph.NewPostgresStore(pool)
 	handler := handlers.NewHandler(store)
 	idxManager := indexer.NewManager(dbURL)

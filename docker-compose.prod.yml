@@ -1,0 +1,45 @@
+# Standalone docker-compose for users — no cloning required.
+# Download this file and run:
+#   CODEBASE_PATH=/path/to/your/project docker compose -f docker-compose.prod.yml up -d
+
+version: "3.9"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: codegraph
+      POSTGRES_PASSWORD: codegraph
+      POSTGRES_DB: codegraph
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U codegraph"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  server:
+    image: ghcr.io/yashlohade21/codebase-knowledge-graph-mcp-server:latest
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://codegraph:codegraph@postgres:5432/codegraph
+    ports:
+      - "8080:8080"
+    stdin_open: true
+    volumes:
+      - ${CODEBASE_PATH:-.}:/codebase:ro
+
+  web:
+    image: ghcr.io/yashlohade21/codebase-knowledge-graph-mcp-web:latest
+    depends_on:
+      - server
+    environment:
+      API_URL: http://server:8080
+    ports:
+      - "3000:3000"
+
+volumes:
+  pgdata:
