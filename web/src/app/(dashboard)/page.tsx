@@ -13,15 +13,24 @@ export default function Dashboard() {
   const [checking, setChecking] = useState(true);
 
   useEffect(() => {
-    api.getStats().then((stats) => {
-      if (stats.total_nodes === 0) {
-        router.replace("/setup");
-      } else {
-        setChecking(false);
+    const check = async () => {
+      try {
+        const stats = await api.getStats();
+        if (stats.total_nodes === 0) {
+          // Retry once after a short delay before concluding nothing is indexed
+          await new Promise((r) => setTimeout(r, 1500));
+          const retry = await api.getStats();
+          if (retry.total_nodes === 0) {
+            router.replace("/setup");
+            return;
+          }
+        }
+      } catch {
+        // If stats fail, stay on dashboard rather than redirect
       }
-    }).catch(() => {
       setChecking(false);
-    });
+    };
+    check();
   }, [router]);
 
   function handleSearchSelect(result: SearchResult) {

@@ -8,12 +8,25 @@ import type { IndexStatus } from "@/lib/api";
 const LANGUAGES = [
   { id: "python", label: "Python", ext: ".py" },
   { id: "typescript", label: "TypeScript", ext: ".ts/.tsx" },
+  { id: "javascript", label: "JavaScript", ext: ".js/.jsx" },
+  { id: "go", label: "Go", ext: ".go" },
+  { id: "java", label: "Java", ext: ".java" },
+  { id: "c", label: "C", ext: ".c/.h" },
+  { id: "cpp", label: "C++", ext: ".cpp/.hpp/.cc" },
+  { id: "rust", label: "Rust", ext: ".rs" },
+  { id: "ruby", label: "Ruby", ext: ".rb" },
+  { id: "csharp", label: "C#", ext: ".cs" },
+  { id: "php", label: "PHP", ext: ".php" },
+  { id: "swift", label: "Swift", ext: ".swift" },
+  { id: "kotlin", label: "Kotlin", ext: ".kt/.kts" },
+  { id: "scala", label: "Scala", ext: ".scala" },
+  { id: "lua", label: "Lua", ext: ".lua" },
 ];
 
 export default function SetupPage() {
   const router = useRouter();
   const [path, setPath] = useState("/codebase");
-  const [languages, setLanguages] = useState<string[]>(["python", "typescript"]);
+  const [languages, setLanguages] = useState<string[]>(LANGUAGES.map((l) => l.id));
   const [status, setStatus] = useState<IndexStatus | null>(null);
   const [error, setError] = useState("");
   const outputRef = useRef<HTMLDivElement>(null);
@@ -128,7 +141,7 @@ export default function SetupPage() {
           {/* Language selection */}
           <div>
             <label className="block text-sm font-medium mb-1.5">Languages</label>
-            <div className="flex gap-3">
+            <div className="flex flex-wrap gap-2">
               {LANGUAGES.map((lang) => (
                 <label
                   key={lang.id}

@@ -142,6 +142,53 @@ func (h *Handler) Tools() []ToolDefinition {
 				"required": []string{"query"},
 			},
 		},
+		{
+			Name:        "get_function_signature",
+			Description: "Get a function's full signature, docstring, parent class/module, and children. Use this before calling or editing a function to understand its full context.",
+			InputSchema: map[string]interface{}{
+				"type": "object",
+				"properties": map[string]interface{}{
+					"function": map[string]interface{}{
+						"type":        "string",
+						"description": "Function qualified name or simple name",
+					},
+				},
+				"required": []string{"function"},
+			},
+		},
+		{
+			Name:        "get_module_dependencies",
+			Description: "Show what a file imports and what imports it. Returns all symbols defined in the file, its imports, and reverse imports.",
+			InputSchema: map[string]interface{}{
+				"type": "object",
+				"properties": map[string]interface{}{
+					"file_path": map[string]interface{}{
+						"type":        "string",
+						"description": "File path (relative to project root)",
+					},
+				},
+				"required": []string{"file_path"},
+			},
+		},
+		{
+			Name:        "get_context_for_edit",
+			Description: "Get everything an AI agent needs before editing a function: signature, docstring, callers, callees, parent class, sibling methods, impact summary, and other symbols in the same file.",
+			InputSchema: map[string]interface{}{
+				"type": "object",
+				"properties": map[string]interface{}{
+					"function": map[string]interface{}{
+						"type":        "string",
+						"description": "Function qualified name or simple name",
+					},
+					"depth": map[string]interface{}{
+						"type":        "integer",
+						"description": "Depth for impact analysis (default: 2)",
+						"default":     2,
+					},
+				},
+				"required": []string{"function"},
+			},
+		},
 	}
 }
 
@@ -162,6 +209,12 @@ func (h *Handler) CallTool(ctx context.Context, name string, args json.RawMessag
 		return h.handleCriticalFiles(ctx, args)
 	case "search_symbols":
 		return h.handleSearch(ctx, args)
+	case "get_function_signature":
+		return h.handleFunctionSignature(ctx, args)
+	case "get_module_dependencies":
+		return h.handleModuleDependencies(ctx, args)
+	case "get_context_for_edit":
+		return h.handleContextForEdit(ctx, args)
 	default:
 		return nil, fmt.Errorf("unknown tool: %s", name)
 	}
@@ -247,4 +300,38 @@ func (h *Handler) handleSearch(ctx context.Context, args json.RawMessage) (inter
 		return nil, fmt.Errorf("invalid args: %w", err)
 	}
 	return h.store.SearchSymbols(ctx, params.Query, params.Kind)
+}
+
+func (h *Handler) handleFunctionSignature(ctx context.Context, args json.RawMessage) (interface{}, error) {
+	var params struct {
+		Function string `json:"function"`
+	}
+	if err := json.Unmarshal(args, &params); err != nil {
+		return nil, fmt.Errorf("invalid args: %w", err)
+	}
+	return h.store.GetFunctionSignature(ctx, params.Function)
+}
+
+func (h *Handler) handleModuleDependencies(ctx context.Context, args json.RawMessage) (interface{}, error) {
+	var params struct {
+		FilePath string `json:"file_path"`
+	}
+	if err := json.Unmarshal(args, &params); err != nil {
+		return nil, fmt.Errorf("invalid args: %w", err)
+	}
+	return h.store.GetModuleDependencies(ctx, params.FilePath)
+}
+
+func (h *Handler) handleContextForEdit(ctx context.Context, args json.RawMessage) (interface{}, error) {
+	var params struct {
+		Function string `json:"function"`
+		Depth    int    `json:"depth"`
+	}
+	if err := json.Unmarshal(args, &params); err != nil {
+		return nil, fmt.Errorf("invalid args: %w", err)
+	}
+	if params.Depth == 0 {
+		params.Depth = 2
+	}
+	return h.store.GetContextForEdit(ctx, params.Function, params.Depth)
 }

@@ -48,6 +48,10 @@ CREATE INDEX IF NOT EXISTS idx_nodes_parent ON nodes(parent_id);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_nodes_qualified_path ON nodes(qualified_name, file_path);
 `
 
+const migrationV2SQL = `
+ALTER TABLE nodes ADD COLUMN docstring TEXT;
+`
+
 // RunMigrations ensures the database schema exists.
 func RunMigrations(ctx context.Context, db *sql.DB) error {
 	statements := strings.Split(migrationSQL, ";")
@@ -63,6 +67,21 @@ func RunMigrations(ctx context.Context, db *sql.DB) error {
 			log.Printf("Migration warning: %v", err)
 		}
 	}
+	// V2: add docstring column
+	for _, stmt := range strings.Split(migrationV2SQL, ";") {
+		stmt = strings.TrimSpace(stmt)
+		if stmt == "" {
+			continue
+		}
+		if _, err := db.ExecContext(ctx, stmt); err != nil {
+			if strings.Contains(err.Error(), "duplicate column") || strings.Contains(err.Error(), "already exists") {
+				// Column already exists, skip
+			} else {
+				log.Printf("Migration V2 warning: %v", err)
+			}
+		}
+	}
+
 	log.Println("Database schema ready")
 	return nil
 }

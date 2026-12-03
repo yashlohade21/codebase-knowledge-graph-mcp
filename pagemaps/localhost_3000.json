@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "origin": "http://localhost:3000",
+  "updated_at": "2026-12-03T15:35:46.535Z",
+  "nodes": {
+    "/setup": {
+      "key": "/setup",
+      "url": "http://localhost:3000/setup/",
+      "visits": 1,
+      "first_seen": "2026-12-03T15:35:45.913Z",
+      "last_seen": "2026-12-03T15:35:45.913Z",
+      "title": "CodeGraph - Knowledge Graph Explorer",
+      "heading": "CodeGraph Setup",
+      "landmarks": {
+        "table": false,
+        "buttons": [
+          "Start Indexing"
+        ]
+      },
+      "role": "other"
+    }
+  },
+  "edges": {}
+}

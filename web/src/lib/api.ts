@@ -1,4 +1,7 @@
-const API_BASE = "/api";
+const API_BASE =
+  typeof window !== "undefined" && window.location.port === "3000"
+    ? "http://localhost:8080/api"
+    : "/api";
 
 export interface Node {
   id: number;
@@ -11,6 +14,7 @@ export interface Node {
   line_end: number;
   params?: string;
   return_type?: string;
+  docstring?: string;
 }
 
 export interface Edge {

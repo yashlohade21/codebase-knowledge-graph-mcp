@@ -85,3 +85,98 @@ export function toForceGraphData(nodes: Node[], edges: Edge[]): ForceGraphData {
 
   return { nodes: graphNodes, links: graphLinks };
 }
+
+/** Filter nodes by kind set and file path pattern */
+export function filterNodes(
+  nodes: Node[],
+  edges: Edge[],
+  kinds: Set<string>,
+  filePattern: string
+): { nodes: Node[]; edges: Edge[] } {
+  const pattern = filePattern.toLowerCase();
+  const filtered = nodes.filter(
+    (n) =>
+      (kinds.size === 0 || kinds.has(n.kind)) &&
+      (!pattern || n.file_path.toLowerCase().includes(pattern))
+  );
+  const idSet = new Set(filtered.map((n) => n.id));
+  const filteredEdges = edges.filter(
+    (e) => idSet.has(e.source_id) && idSet.has(e.target_id)
+  );
+  return { nodes: filtered, edges: filteredEdges };
+}
+
+/** Get the top N most-connected nodes */
+export function getMostConnected(
+  nodes: Node[],
+  edges: Edge[],
+  limit: number
+): { nodes: Node[]; edges: Edge[] } {
+  const degree = new Map<number, number>();
+  for (const n of nodes) degree.set(n.id, 0);
+  for (const e of edges) {
+    degree.set(e.source_id, (degree.get(e.source_id) || 0) + 1);
+    degree.set(e.target_id, (degree.get(e.target_id) || 0) + 1);
+  }
+  const sorted = [...nodes].sort(
+    (a, b) => (degree.get(b.id) || 0) - (degree.get(a.id) || 0)
+  );
+  const top = sorted.slice(0, limit);
+  const idSet = new Set(top.map((n) => n.id));
+  return {
+    nodes: top,
+    edges: edges.filter((e) => idSet.has(e.source_id) && idSet.has(e.target_id)),
+  };
+}
+
+/** Aggregate nodes into file-level view */
+export interface FileNode {
+  id: string;
+  name: string; // file path
+  nodeCount: number;
+}
+
+export interface FileLink {
+  source: string;
+  target: string;
+  weight: number;
+}
+
+export interface FileGraphData {
+  nodes: FileNode[];
+  links: FileLink[];
+}
+
+export function toFileGraphData(nodes: Node[], edges: Edge[]): FileGraphData {
+  // Map node id -> file_path
+  const nodeToFile = new Map<number, string>();
+  const fileCounts = new Map<string, number>();
+  for (const n of nodes) {
+    nodeToFile.set(n.id, n.file_path);
+    fileCounts.set(n.file_path, (fileCounts.get(n.file_path) || 0) + 1);
+  }
+
+  // Count inter-file edges
+  const edgeMap = new Map<string, number>();
+  for (const e of edges) {
+    const sf = nodeToFile.get(e.source_id);
+    const tf = nodeToFile.get(e.target_id);
+    if (sf && tf && sf !== tf) {
+      const key = `${sf}|||${tf}`;
+      edgeMap.set(key, (edgeMap.get(key) || 0) + 1);
+    }
+  }
+
+  const fileNodes: FileNode[] = [...fileCounts.entries()].map(([fp, count]) => ({
+    id: fp,
+    name: fp,
+    nodeCount: count,
+  }));
+
+  const fileLinks: FileLink[] = [...edgeMap.entries()].map(([key, weight]) => {
+    const [source, target] = key.split("|||");
+    return { source, target, weight };
+  });
+
+  return { nodes: fileNodes, links: fileLinks };
+}

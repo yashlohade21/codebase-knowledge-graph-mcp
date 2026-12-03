@@ -1,40 +1,117 @@
 #!/usr/bin/env node
 "use strict";
 
-const { execFileSync } = require("child_process");
+const { execFileSync, execSync } = require("child_process");
 const path = require("path");
 const fs = require("fs");
+const https = require("https");
 
-// The real binary is downloaded by postinstall into this same directory
+const REPO = "yashlohade21/codebase-knowledge-graph-mcp";
+const BIN_NAME = "codegraph-server";
 const binDir = __dirname;
-const platform = process.platform;
-let binName = "codegraph-server";
 
-// On Windows, the binary has no extension (we don't ship .exe via npm bin stub)
-// but the downloaded file would be codegraph-server-windows-amd64.exe
-// For now we just look for the binary name as-is
 const candidates = [
-  path.join(binDir, binName),
-  path.join(binDir, `${binName}.exe`),
+  path.join(binDir, BIN_NAME),
+  path.join(binDir, `${BIN_NAME}.exe`),
 ];
 
-let binPath = candidates.find((p) => fs.existsSync(p));
-
-if (!binPath) {
-  console.error(
-    `codegraph-server binary not found. Run "node install.js" in ${path.dirname(binDir)} to download it.`
-  );
-  process.exit(1);
-}
-
-try {
-  const result = execFileSync(binPath, process.argv.slice(2), {
-    stdio: "inherit",
-    env: process.env,
-  });
-} catch (err) {
-  if (err.status !== null) {
-    process.exit(err.status);
+function getPlatformSuffix() {
+  const map = {
+    "linux-x64": "linux-amd64",
+    "linux-arm64": "linux-arm64",
+    "darwin-x64": "darwin-amd64",
+    "darwin-arm64": "darwin-arm64",
+  };
+  const key = `${process.platform}-${process.arch}`;
+  const suffix = map[key];
+  if (!suffix) {
+    console.error(`Unsupported platform: ${key}. Supported: ${Object.keys(map).join(", ")}`);
+    process.exit(1);
   }
-  throw err;
+  return suffix;
 }
+
+function getVersion() {
+  const pkg = require("../package.json");
+  return pkg.version;
+}
+
+function followRedirects(url, maxRedirects = 5) {
+  return new Promise((resolve, reject) => {
+    if (maxRedirects <= 0) return reject(new Error("Too many redirects"));
+    https
+      .get(url, { headers: { "User-Agent": "codegraph-server-npm" } }, (res) => {
+        if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+          return resolve(followRedirects(res.headers.location, maxRedirects - 1));
+        }
+        if (res.statusCode !== 200) {
+          return reject(new Error(`HTTP ${res.statusCode} for ${url}`));
+        }
+        resolve(res);
+      })
+      .on("error", reject);
+  });
+}
+
+async function downloadBinary() {
+  const suffix = getPlatformSuffix();
+  const version = getVersion();
+  const binPath = path.join(binDir, BIN_NAME);
+
+  const assetName = `${BIN_NAME}-${suffix}`;
+  const url = `https://github.com/${REPO}/releases/download/v${version}/${assetName}`;
+
+  console.log(`Downloading ${BIN_NAME} v${version} for ${suffix}...`);
+  console.log(`  ${url}`);
+
+  const res = await followRedirects(url);
+  return new Promise((resolve, reject) => {
+    const file = fs.createWriteStream(binPath);
+    res.pipe(file);
+    file.on("finish", () => {
+      file.close(() => {
+        fs.chmodSync(binPath, 0o755);
+        console.log(`Installed ${BIN_NAME} to ${binPath}`);
+        resolve(binPath);
+      });
+    });
+    file.on("error", (err) => {
+      fs.unlink(binPath, () => {});
+      reject(err);
+    });
+  });
+}
+
+async function main() {
+  let binPath = candidates.find((p) => fs.existsSync(p));
+
+  // Auto-download if binary is missing (postinstall may not have run)
+  if (!binPath) {
+    try {
+      binPath = await downloadBinary();
+    } catch (err) {
+      const version = getVersion();
+      console.error(`Failed to download ${BIN_NAME}: ${err.message}`);
+      console.error(
+        `\nYou can manually download it from:\n` +
+          `  https://github.com/${REPO}/releases/tag/v${version}\n` +
+          `\nThen place the binary at: ${path.join(binDir, BIN_NAME)}`
+      );
+      process.exit(1);
+    }
+  }
+
+  try {
+    execFileSync(binPath, process.argv.slice(2), {
+      stdio: "inherit",
+      env: process.env,
+    });
+  } catch (err) {
+    if (err.status !== null) {
+      process.exit(err.status);
+    }
+    throw err;
+  }
+}
+
+main();

@@ -14,6 +14,7 @@ type Node struct {
 	LineEnd       int    `json:"line_end"`
 	Params        string `json:"params,omitempty"`
 	ReturnType    string `json:"return_type,omitempty"`
+	Docstring     string `json:"docstring,omitempty"`
 }
 
 // Edge represents a relationship between nodes
@@ -64,6 +65,42 @@ type Stats struct {
 	TotalEdges      int            `json:"total_edges"`
 }
 
+// FunctionSignatureResult is the result of GetFunctionSignature
+type FunctionSignatureResult struct {
+	Node      Node   `json:"node"`
+	Docstring string `json:"docstring"`
+	Parent    *Node  `json:"parent,omitempty"`
+	Children  []Node `json:"children,omitempty"`
+}
+
+// ModuleDependenciesResult is the result of GetModuleDependencies
+type ModuleDependenciesResult struct {
+	FilePath   string `json:"file_path"`
+	Imports    []Node `json:"imports"`
+	ImportedBy []Node `json:"imported_by"`
+	Symbols    []Node `json:"symbols"`
+}
+
+// ImpactSummary holds counts of impact by severity
+type ImpactSummary struct {
+	High   int `json:"high"`
+	Medium int `json:"medium"`
+	Low    int `json:"low"`
+}
+
+// ContextForEditResult is the result of GetContextForEdit
+type ContextForEditResult struct {
+	Target        Node          `json:"target"`
+	Signature     string        `json:"signature"`
+	Docstring     string        `json:"docstring"`
+	Callers       []Node        `json:"callers"`
+	Callees       []Node        `json:"callees"`
+	Parent        *Node         `json:"parent,omitempty"`
+	Siblings      []Node        `json:"siblings,omitempty"`
+	ImpactSummary ImpactSummary `json:"impact_summary"`
+	FileSymbols   []Node        `json:"file_symbols"`
+}
+
 // Store defines the graph query interface
 type Store interface {
 	GetCallGraph(ctx context.Context, function string, depth int) ([]CallGraphEntry, error)
@@ -75,4 +112,7 @@ type Store interface {
 	SearchSymbols(ctx context.Context, query string, kind string) ([]SearchResult, error)
 	GetFullGraph(ctx context.Context) ([]Node, []Edge, error)
 	GetStats(ctx context.Context) (*Stats, error)
+	GetFunctionSignature(ctx context.Context, function string) (*FunctionSignatureResult, error)
+	GetModuleDependencies(ctx context.Context, filePath string) (*ModuleDependenciesResult, error)
+	GetContextForEdit(ctx context.Context, function string, depth int) (*ContextForEditResult, error)
 }

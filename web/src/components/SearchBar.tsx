@@ -59,26 +59,30 @@ export default function SearchBar({ onSelect, placeholder = "Search symbols..." 
           className="absolute top-full left-0 right-0 mt-1 rounded-lg border overflow-hidden z-50 max-h-64 overflow-y-auto"
           style={{ background: "var(--bg-card)", borderColor: "var(--border)" }}
         >
-          {results.map((r) => (
-            <button
-              key={r.node.id}
-              onClick={() => {
-                onSelect?.(r);
-                setOpen(false);
-                setQuery(r.node.qualified_name || r.node.name);
-              }}
-              className="w-full text-left px-3 py-2 text-sm hover:bg-white/5 flex items-center gap-2"
-            >
-              <span
-                className="w-2 h-2 rounded-full shrink-0"
-                style={{ background: getNodeColor(r.node.kind) }}
-              />
-              <span className="font-medium">{r.node.name}</span>
-              <span className="text-xs" style={{ color: "var(--text-muted)" }}>
-                {r.node.kind} &middot; {r.node.file_path}
-              </span>
-            </button>
-          ))}
+          {results.map((r) => {
+            const sig = r.node.params ? `${r.node.name}(${r.node.params})` : r.node.name;
+            const display = r.node.return_type ? `${sig} → ${r.node.return_type}` : sig;
+            return (
+              <button
+                key={r.node.id}
+                onClick={() => {
+                  onSelect?.(r);
+                  setOpen(false);
+                  setQuery(r.node.qualified_name || r.node.name);
+                }}
+                className="w-full text-left px-3 py-2 text-sm hover:bg-white/5 flex items-center gap-2"
+              >
+                <span
+                  className="w-2 h-2 rounded-full shrink-0"
+                  style={{ background: getNodeColor(r.node.kind) }}
+                />
+                <code className="font-medium truncate">{display}</code>
+                <span className="text-xs shrink-0 ml-auto" style={{ color: "var(--text-muted)" }}>
+                  {r.node.file_path}:{r.node.line_start} · {r.node.kind}
+                </span>
+              </button>
+            );
+          })}
         </div>
       )}
     </div>
