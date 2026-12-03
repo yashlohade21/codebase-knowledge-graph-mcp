@@ -1,0 +1,67 @@
+package graph
+
+import "context"
+
+// Node represents a code entity (function, class, method, module)
+type Node struct {
+	ID            int64  `json:"id"`
+	Kind          string `json:"kind"`
+	Name          string `json:"name"`
+	QualifiedName string `json:"qualified_name"`
+	FilePath      string `json:"file_path"`
+	Language      string `json:"language"`
+	LineStart     int    `json:"line_start"`
+	LineEnd       int    `json:"line_end"`
+	Params        string `json:"params,omitempty"`
+	ReturnType    string `json:"return_type,omitempty"`
+}
+
+// Edge represents a relationship between nodes
+type Edge struct {
+	ID       int64  `json:"id"`
+	Kind     string `json:"kind"`
+	SourceID int64  `json:"source_id"`
+	TargetID int64  `json:"target_id"`
+}
+
+// CallGraphEntry is a node with its depth in the call tree
+type CallGraphEntry struct {
+	Node  Node `json:"node"`
+	Depth int  `json:"depth"`
+}
+
+// ImpactEntry describes a node affected by a change
+type ImpactEntry struct {
+	Node     Node   `json:"node"`
+	Severity string `json:"severity"` // high, medium, low
+	Path     string `json:"path"`     // how it's reached
+}
+
+// CycleEntry describes a dependency cycle
+type CycleEntry struct {
+	Nodes []Node `json:"nodes"`
+}
+
+// CriticalFile is a file ranked by importance
+type CriticalFile struct {
+	FilePath string  `json:"file_path"`
+	Score    float64 `json:"score"`
+	InDegree int     `json:"in_degree"`
+}
+
+// SearchResult is a symbol match
+type SearchResult struct {
+	Node       Node    `json:"node"`
+	Similarity float64 `json:"similarity"`
+}
+
+// Store defines the graph query interface
+type Store interface {
+	GetCallGraph(ctx context.Context, function string, depth int) ([]CallGraphEntry, error)
+	GetCallers(ctx context.Context, function string) ([]Node, error)
+	GetChangeImpact(ctx context.Context, function string, changeType string) ([]ImpactEntry, error)
+	FindDeadCode(ctx context.Context, scope string) ([]Node, error)
+	GetDependencyCycles(ctx context.Context, scope string) ([]CycleEntry, error)
+	GetCriticalFiles(ctx context.Context, topN int) ([]CriticalFile, error)
+	SearchSymbols(ctx context.Context, query string, kind string) ([]SearchResult, error)
+}

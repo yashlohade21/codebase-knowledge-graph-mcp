@@ -1,0 +1,48 @@
+version: "3.9"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: codegraph
+      POSTGRES_PASSWORD: codegraph
+      POSTGRES_DB: codegraph
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ../migrations:/docker-entrypoint-initdb.d
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U codegraph"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  indexer:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.indexer
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://codegraph:codegraph@postgres:5432/codegraph
+    volumes:
+      - ${CODEBASE_PATH:-.}:/codebase:ro
+    command: ["--path", "/codebase", "--db-url", "postgresql://codegraph:codegraph@postgres:5432/codegraph"]
+    profiles:
+      - index
+
+  server:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.server
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://codegraph:codegraph@postgres:5432/codegraph
+    stdin_open: true
+
+volumes:
+  pgdata:

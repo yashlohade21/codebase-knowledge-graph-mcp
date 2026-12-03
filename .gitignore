@@ -1,0 +1,13 @@
+# Rust
+indexer/target/
+
+# Go
+server/codegraph-server
+
+# IDE
+.idea/
+.vscode/
+*.swp
+
+# OS
+.DS_Store
