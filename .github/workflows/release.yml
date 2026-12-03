@@ -32,6 +32,7 @@ jobs:
   build-binaries:
     needs: build-web
     strategy:
+      fail-fast: false
       matrix:
         include:
           - os: ubuntu-latest
@@ -77,6 +78,7 @@ jobs:
 
   release:
     needs: build-binaries
+    if: always()
     runs-on: ubuntu-latest
     steps:
       - name: Download all binaries

@@ -32,7 +32,74 @@ func extractGo(source, filePath string) (*ParseResult, error) {
 	})
 
 	visitGoNode(tree.RootNode(), sourceBytes, filePath, moduleName, moduleName, result)
+	emitGoInterfaceSatisfaction(result, filePath)
 	return result, nil
+}
+
+// emitGoInterfaceSatisfaction does a post-extraction pass: for each interface
+// node, collect its method names; for each struct that has all those methods
+// (via method_declarations with matching receiver), emit an "implements" edge.
+func emitGoInterfaceSatisfaction(result *ParseResult, filePath string) {
+	// Map interface qualified_name → set of method names
+	interfaceMethods := map[string]map[string]bool{}
+	// Map receiver type qualified_name → list of method names (structs only, not interfaces)
+	receiverMethods := map[string][]string{}
+
+	for _, node := range result.Nodes {
+		if node.Kind == "interface" {
+			interfaceMethods[node.QualifiedName] = map[string]bool{}
+		}
+	}
+
+	for _, node := range result.Nodes {
+		if node.Kind == "method" && node.ParentQualifiedName != nil {
+			parentQN := *node.ParentQualifiedName
+			// Only add struct methods; interface methods are collected separately below
+			if _, isIface := interfaceMethods[parentQN]; !isIface {
+				receiverMethods[parentQN] = append(receiverMethods[parentQN], node.Name)
+			}
+		}
+	}
+
+	// Collect interface method names from edges (interface body method nodes)
+	// In Go, interface method names are stored as child nodes of the interface
+	for _, node := range result.Nodes {
+		if node.Kind == "method" && node.ParentQualifiedName != nil {
+			parentQN := *node.ParentQualifiedName
+			if _, isIface := interfaceMethods[parentQN]; isIface {
+				interfaceMethods[parentQN][node.Name] = true
+			}
+		}
+	}
+
+	// For each struct (receiver), check if it satisfies any interface
+	for recvQN, methods := range receiverMethods {
+		methodSet := map[string]bool{}
+		for _, m := range methods {
+			methodSet[m] = true
+		}
+		for ifaceQN, ifaceMethods := range interfaceMethods {
+			if len(ifaceMethods) == 0 || recvQN == ifaceQN {
+				continue
+			}
+			satisfied := true
+			for m := range ifaceMethods {
+				if !methodSet[m] {
+					satisfied = false
+					break
+				}
+			}
+			if satisfied {
+				result.Edges = append(result.Edges, EdgeRecord{
+					Kind:                "implements",
+					SourceQualifiedName: recvQN,
+					TargetName:          ifaceQN,
+					FilePath:            filePath,
+					Line:                0,
+				})
+			}
+		}
+	}
 }
 
 func visitGoNode(node *sitter.Node, source []byte, filePath, moduleName, scope string, result *ParseResult) {
@@ -133,6 +200,11 @@ func visitGoNode(node *sitter.Node, source []byte, filePath, moduleName, scope s
 						ParentQualifiedName: &parentQN,
 						Docstring:           docstring,
 					})
+
+					// Extract interface method signatures as method nodes
+					if kind == "interface" && typeNode != nil {
+						extractGoInterfaceMethods(typeNode, source, filePath, moduleName, qualifiedName, result)
+					}
 				}
 			}
 		}
@@ -243,6 +315,54 @@ func extractGoReturnType(node *sitter.Node, source []byte) *string {
 	text := nodeText(rt, source)
 	return &text
 }
+
+// extractGoInterfaceMethods walks an interface_type node and emits method nodes
+// as children of the interface (qualified as interfaceQN.MethodName).
+func extractGoInterfaceMethods(ifaceTypeNode *sitter.Node, source []byte, filePath, moduleName, interfaceQN string, result *ParseResult) {
+	for i := 0; i < int(ifaceTypeNode.NamedChildCount()); i++ {
+		child := ifaceTypeNode.NamedChild(i)
+		// tree-sitter-go uses "method_elem" for interface method entries
+		if child.Type() != "method_elem" && child.Type() != "method_spec" {
+			continue
+		}
+		// Name is the first field_identifier or identifier child
+		var nameNode *sitter.Node
+		nameNode = child.ChildByFieldName("name")
+		if nameNode == nil {
+			// method_elem: first named child is the field_identifier
+			for j := 0; j < int(child.ChildCount()); j++ {
+				c := child.Child(j)
+				if c.Type() == "field_identifier" || c.Type() == "identifier" {
+					nameNode = c
+					break
+				}
+			}
+		}
+		if nameNode == nil {
+			continue
+		}
+		{
+			name := nodeText(nameNode, source)
+			qualifiedName := interfaceQN + "." + name
+			params := extractGoParams(child, source)
+			returnType := extractGoReturnType(child, source)
+
+			result.Nodes = append(result.Nodes, NodeRecord{
+				Kind:                "method",
+				Name:                name,
+				QualifiedName:       qualifiedName,
+				FilePath:            filePath,
+				Language:            "go",
+				LineStart:           int(child.StartPoint().Row) + 1,
+				LineEnd:             int(child.EndPoint().Row) + 1,
+				Params:              &params,
+				ReturnType:          returnType,
+				ParentQualifiedName: &interfaceQN,
+			})
+		}
+	}
+}
+
 
 func isGoBuiltin(name string) bool {
 	builtins := map[string]bool{

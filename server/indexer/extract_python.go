@@ -43,6 +43,38 @@ func visitPythonNode(node *sitter.Node, source []byte, filePath, moduleName, sco
 	}
 
 	switch node.Type() {
+	case "decorated_definition":
+		// Collect decorator edges, then recurse into the actual definition (last child)
+		childCount := int(node.ChildCount())
+		for i := 0; i < childCount-1; i++ {
+			child := node.Child(i)
+			if child.Type() == "decorator" {
+				decorName := extractPythonDecoratorName(child, source)
+				if decorName != "" {
+					// The decorated symbol's qualified name comes from the last child
+					// We need to peek at it to get the name
+					last := node.Child(childCount - 1)
+					if last != nil {
+						if defName := last.ChildByFieldName("name"); defName != nil {
+							symQN := currentScope + "." + nodeText(defName, source)
+							result.Edges = append(result.Edges, EdgeRecord{
+								Kind:                "decorated_by",
+								SourceQualifiedName: symQN,
+								TargetName:          decorName,
+								FilePath:            filePath,
+								Line:                int(child.StartPoint().Row) + 1,
+							})
+						}
+					}
+				}
+			}
+		}
+		// Recurse into the actual definition (last child)
+		if last := node.Child(childCount - 1); last != nil {
+			visitPythonNode(last, source, filePath, moduleName, scope, result)
+		}
+		return
+
 	case "function_definition":
 		nameNode := node.ChildByFieldName("name")
 		if nameNode != nil {
@@ -52,6 +84,14 @@ func visitPythonNode(node *sitter.Node, source []byte, filePath, moduleName, sco
 			kind := "function"
 			if scope != "" && strings.Count(currentScope, ".") > strings.Count(moduleName, ".") {
 				kind = "method"
+			}
+			// Detect async functions
+			for i := 0; i < int(node.ChildCount()); i++ {
+				child := node.Child(i)
+				if child.Type() == "async" {
+					kind = "async_" + kind
+					break
+				}
 			}
 
 			params := extractPythonParams(node, source)
@@ -188,6 +228,34 @@ func visitPythonNode(node *sitter.Node, source []byte, filePath, moduleName, sco
 		child := node.Child(i)
 		visitPythonNode(child, source, filePath, moduleName, scope, result)
 	}
+}
+
+func extractPythonDecoratorName(node *sitter.Node, source []byte) string {
+	// decorator node: "@" followed by identifier or dotted_name or call
+	for i := 0; i < int(node.ChildCount()); i++ {
+		child := node.Child(i)
+		switch child.Type() {
+		case "identifier":
+			return nodeText(child, source)
+		case "attribute":
+			if attr := child.ChildByFieldName("attribute"); attr != nil {
+				return nodeText(attr, source)
+			}
+		case "call":
+			fn := child.ChildByFieldName("function")
+			if fn != nil {
+				switch fn.Type() {
+				case "identifier":
+					return nodeText(fn, source)
+				case "attribute":
+					if attr := fn.ChildByFieldName("attribute"); attr != nil {
+						return nodeText(attr, source)
+					}
+				}
+			}
+		}
+	}
+	return ""
 }
 
 func extractPythonCallName(node *sitter.Node, source []byte) string {

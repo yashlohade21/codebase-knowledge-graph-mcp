@@ -35,6 +35,7 @@ func (s *SQLiteStore) GetCallGraph(ctx context.Context, function string, depth i
 			       ct.depth + 1
 			FROM call_tree ct
 			JOIN edges e ON e.source_id = ct.id AND e.kind = 'calls'
+			  AND COALESCE(e.confidence, 0.5) >= 0.6
 			JOIN nodes n2 ON n2.id = e.target_id
 			WHERE ct.depth < ?
 		)

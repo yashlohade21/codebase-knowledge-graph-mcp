@@ -52,6 +52,10 @@ const migrationV2SQL = `
 ALTER TABLE nodes ADD COLUMN docstring TEXT;
 `
 
+const migrationV3SQL = `
+ALTER TABLE edges ADD COLUMN confidence REAL DEFAULT 0.5;
+`
+
 // RunMigrations ensures the database schema exists.
 func RunMigrations(ctx context.Context, db *sql.DB) error {
 	statements := strings.Split(migrationSQL, ";")
@@ -78,6 +82,20 @@ func RunMigrations(ctx context.Context, db *sql.DB) error {
 				// Column already exists, skip
 			} else {
 				log.Printf("Migration V2 warning: %v", err)
+			}
+		}
+	}
+	// V3: add confidence column to edges
+	for _, stmt := range strings.Split(migrationV3SQL, ";") {
+		stmt = strings.TrimSpace(stmt)
+		if stmt == "" {
+			continue
+		}
+		if _, err := db.ExecContext(ctx, stmt); err != nil {
+			if strings.Contains(err.Error(), "duplicate column") || strings.Contains(err.Error(), "already exists") {
+				// Column already exists, skip
+			} else {
+				log.Printf("Migration V3 warning: %v", err)
 			}
 		}
 	}

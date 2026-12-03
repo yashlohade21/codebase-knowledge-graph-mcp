@@ -350,33 +350,81 @@ func insertEdges(ctx context.Context, db *sql.DB, edges []EdgeRecord) error {
 }
 
 func resolveEdges(ctx context.Context, db *sql.DB) (int64, error) {
+	var total int64
+
+	// Pass 1: same file, exact name match — confidence 1.0
 	res1, err := db.ExecContext(ctx,
 		`UPDATE edges SET target_id = (
-		   SELECT n.id FROM nodes n WHERE n.name = edges.target_name LIMIT 1
-		 )
+		   SELECT n.id FROM nodes n
+		   WHERE n.name = edges.target_name AND n.file_path = edges.file_path
+		   LIMIT 1
+		 ), confidence = 1.0
 		 WHERE edges.target_id IS NULL
 		   AND edges.target_name IS NOT NULL
-		   AND EXISTS (SELECT 1 FROM nodes n WHERE n.name = edges.target_name)`,
+		   AND EXISTS (SELECT 1 FROM nodes n WHERE n.name = edges.target_name AND n.file_path = edges.file_path)`,
 	)
 	if err != nil {
-		return 0, fmt.Errorf("resolve phase 1: %w", err)
+		return 0, fmt.Errorf("resolve pass 1: %w", err)
 	}
-	resolved1, _ := res1.RowsAffected()
+	n, _ := res1.RowsAffected()
+	total += n
 
+	// Pass 2: same language, exact name match — confidence 0.9
 	res2, err := db.ExecContext(ctx,
 		`UPDATE edges SET target_id = (
-		   SELECT n.id FROM nodes n WHERE n.qualified_name LIKE '%.' || edges.target_name LIMIT 1
-		 )
+		   SELECT n.id FROM nodes n
+		   JOIN nodes src ON src.file_path = edges.file_path
+		   WHERE n.name = edges.target_name AND n.language = src.language
+		   LIMIT 1
+		 ), confidence = 0.9
+		 WHERE edges.target_id IS NULL
+		   AND edges.target_name IS NOT NULL
+		   AND EXISTS (
+		     SELECT 1 FROM nodes n
+		     JOIN nodes src ON src.file_path = edges.file_path
+		     WHERE n.name = edges.target_name AND n.language = src.language
+		   )`,
+	)
+	if err != nil {
+		return total, fmt.Errorf("resolve pass 2: %w", err)
+	}
+	n, _ = res2.RowsAffected()
+	total += n
+
+	// Pass 3: qualified name suffix match, prefer longer (more specific) — confidence 0.75
+	res3, err := db.ExecContext(ctx,
+		`UPDATE edges SET target_id = (
+		   SELECT n.id FROM nodes n
+		   WHERE n.qualified_name LIKE '%.' || edges.target_name
+		   ORDER BY length(n.qualified_name) DESC
+		   LIMIT 1
+		 ), confidence = 0.75
 		 WHERE edges.target_id IS NULL
 		   AND edges.target_name IS NOT NULL
 		   AND EXISTS (SELECT 1 FROM nodes n WHERE n.qualified_name LIKE '%.' || edges.target_name)`,
 	)
 	if err != nil {
-		return resolved1, fmt.Errorf("resolve phase 2: %w", err)
+		return total, fmt.Errorf("resolve pass 3: %w", err)
 	}
-	resolved2, _ := res2.RowsAffected()
+	n, _ = res3.RowsAffected()
+	total += n
 
-	return resolved1 + resolved2, nil
+	// Pass 4: any name match, last resort — confidence 0.5
+	res4, err := db.ExecContext(ctx,
+		`UPDATE edges SET target_id = (
+		   SELECT n.id FROM nodes n WHERE n.name = edges.target_name LIMIT 1
+		 ), confidence = 0.5
+		 WHERE edges.target_id IS NULL
+		   AND edges.target_name IS NOT NULL
+		   AND EXISTS (SELECT 1 FROM nodes n WHERE n.name = edges.target_name)`,
+	)
+	if err != nil {
+		return total, fmt.Errorf("resolve pass 4: %w", err)
+	}
+	n, _ = res4.RowsAffected()
+	total += n
+
+	return total, nil
 }
 
 func updateFileState(ctx context.Context, db *sql.DB, filePath, hash string) error {
