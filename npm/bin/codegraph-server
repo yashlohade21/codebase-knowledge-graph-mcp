@@ -21,6 +21,7 @@ function getPlatformSuffix() {
     "linux-arm64": "linux-arm64",
     "darwin-x64": "darwin-amd64",
     "darwin-arm64": "darwin-arm64",
+    "win32-x64": "windows-amd64.exe",
   };
   const key = `${process.platform}-${process.arch}`;
   const suffix = map[key];
@@ -56,7 +57,8 @@ function followRedirects(url, maxRedirects = 5) {
 async function downloadBinary() {
   const suffix = getPlatformSuffix();
   const version = getVersion();
-  const binPath = path.join(binDir, BIN_NAME);
+  const ext = process.platform === "win32" ? ".exe" : "";
+  const binPath = path.join(binDir, BIN_NAME + ext);
 
   const assetName = `${BIN_NAME}-${suffix}`;
   const url = `https://github.com/${REPO}/releases/download/v${version}/${assetName}`;

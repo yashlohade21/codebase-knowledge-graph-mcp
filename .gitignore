@@ -3,7 +3,8 @@ indexer/target/
 
 # Go
 server/codegraph-server
-server/web/out/
+server/web/out/*
+!server/web/out/.gitkeep
 
 # SQLite database
 .codegraph/

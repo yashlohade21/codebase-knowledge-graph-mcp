@@ -96,6 +96,8 @@ Download the latest release for your platform from the [Releases](https://github
 go install github.com/yashlohade21/codebase-knowledge-graph-mcp/server@latest
 ```
 
+> **Note:** `go install` builds a working server but without the embedded web UI. Use the MCP tools or REST API to interact with it.
+
 ### Option D: Build from Source
 
 ```bash
@@ -110,6 +112,22 @@ cp -r web/out server/web/out
 
 # Build the binary
 cd server && go build -o codegraph-server .
+```
+
+#### Windows (Build from Source)
+
+```powershell
+git clone https://github.com/yashlohade21/codebase-knowledge-graph-mcp.git
+cd codebase-knowledge-graph-mcp
+
+# Build web UI
+cd web && npm install && npm run build && cd ..
+
+# Copy static export
+xcopy /E /I web\out server\web\out
+
+# Build (requires GCC — install via MSYS2 or TDM-GCC)
+cd server && go build -o codegraph-server.exe .
 ```
 
 ---
@@ -178,7 +196,7 @@ Open **http://localhost:8080** to use the web dashboard:
 
 ## How Indexing Works
 
-On first query or via the web UI, the server indexes your codebase:
+Indexing must be triggered explicitly — either via the web UI's "Setup / Re-index" page or by calling the `/api/index` REST endpoint. The server does **not** auto-index on first query. Once triggered:
 
 1. Walks your project directory, skipping `.git`, `node_modules`, `__pycache__`, `venv`, `vendor`, `dist`, `build`, etc.
 2. Parses each source file using tree-sitter (built into the binary)
@@ -232,6 +250,14 @@ Flags:
 Environment variables:
   CODEGRAPH_DB   Same as -db flag
   HTTP_PORT      Same as -port flag
+  HTTP_HOST      Listen address (default: 127.0.0.1, set to 0.0.0.0 for LAN access)
+```
+
+To run multiple instances on different projects, use different ports:
+
+```bash
+HTTP_PORT=8081 codegraph-server -db /path/to/project-a/.codegraph/graph.db
+HTTP_PORT=8082 codegraph-server -db /path/to/project-b/.codegraph/graph.db
 ```
 
 ---

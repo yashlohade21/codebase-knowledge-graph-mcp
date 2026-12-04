@@ -47,6 +47,14 @@ jobs:
             goos: darwin
             goarch: arm64
             suffix: darwin-arm64
+          - os: macos-13
+            goos: darwin
+            goarch: amd64
+            suffix: darwin-amd64
+          - os: windows-latest
+            goos: windows
+            goarch: amd64
+            suffix: windows-amd64.exe
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -64,6 +72,7 @@ jobs:
           path: server/web/out/
 
       - name: Build binary
+        shell: bash
         env:
           CGO_ENABLED: "1"
         run: |

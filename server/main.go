@@ -70,7 +70,11 @@ func main() {
 		dbFile = filepath.Join(dir, "graph.db")
 	}
 
-	// Determine HTTP port
+	// Determine HTTP host and port
+	host := os.Getenv("HTTP_HOST")
+	if host == "" {
+		host = "127.0.0.1"
+	}
 	port := *httpPort
 	if port == "" {
 		port = os.Getenv("HTTP_PORT")
@@ -118,9 +122,10 @@ func main() {
 		mux.Handle("/", fileServer)
 	}
 
+	listenAddr := host + ":" + port
 	go func() {
-		log.Printf("HTTP server listening on :%s", port)
-		if err := http.ListenAndServe(":"+port, mux); err != nil {
+		log.Printf("HTTP server listening on %s", listenAddr)
+		if err := http.ListenAndServe(listenAddr, mux); err != nil {
 			log.Printf("HTTP server error: %v", err)
 		}
 	}()
@@ -130,6 +135,7 @@ func main() {
 
 	// Read MCP requests from stdin
 	stdinDone := make(chan struct{})
+	var gotMCPRequest bool
 	go func() {
 		defer close(stdinDone)
 		scanner := bufio.NewScanner(os.Stdin)
@@ -140,6 +146,8 @@ func main() {
 			if len(line) == 0 {
 				continue
 			}
+
+			gotMCPRequest = true
 
 			var req jsonRPCRequest
 			if err := json.Unmarshal(line, &req); err != nil {
@@ -157,6 +165,10 @@ func main() {
 
 		if err := scanner.Err(); err != nil {
 			log.Printf("stdin read error: %v", err)
+		}
+		if gotMCPRequest {
+			log.Println("MCP client disconnected (stdin closed), shutting down")
+			os.Exit(0)
 		}
 		log.Println("stdin closed, HTTP server still running")
 	}()

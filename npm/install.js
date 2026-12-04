@@ -18,6 +18,7 @@ function getPlatformSuffix() {
     "linux-arm64": "linux-arm64",
     "darwin-x64": "darwin-amd64",
     "darwin-arm64": "darwin-arm64",
+    "win32-x64": "windows-amd64.exe",
   };
 
   const key = `${platform}-${arch}`;
@@ -74,7 +75,8 @@ async function main() {
   const suffix = getPlatformSuffix();
   const version = getVersion();
   const binDir = path.join(__dirname, "bin");
-  const binPath = path.join(binDir, BIN_NAME);
+  const ext = process.platform === "win32" ? ".exe" : "";
+  const binPath = path.join(binDir, BIN_NAME + ext);
 
   // Skip if binary already exists and is executable
   if (fs.existsSync(binPath)) {

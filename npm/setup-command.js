@@ -69,10 +69,9 @@ Match the user's intent to the best tool combination:
 - If no results found, suggest the user may need to index first or check the function name
 `;
 
-const MCP_ENTRY = {
-  command: "npx",
-  args: ["-y", "codegraph-server"],
-};
+const MCP_ENTRY = process.platform === "win32"
+  ? { command: "cmd", args: ["/c", "npx", "-y", "codegraph-server"] }
+  : { command: "npx", args: ["-y", "codegraph-server"] };
 
 // Each tool has its own config format and location
 const TOOLS = [
