@@ -1,6 +1,6 @@
 # codegraph-server
 
-An MCP (Model Context Protocol) server that indexes any Python or TypeScript codebase into a queryable knowledge graph. AI coding agents and humans can then ask questions like "what calls this function?", "what breaks if I change this?", or "show me dead code."
+An MCP (Model Context Protocol) server that indexes codebases into a queryable knowledge graph. AI coding agents and humans can then ask questions like "what calls this function?", "what breaks if I change this?", or "show me dead code."
 
 **Works with:** Claude Desktop, Claude Code, Cursor, VS Code + Copilot — any tool that supports MCP.
 
@@ -47,7 +47,7 @@ claude mcp add codegraph -- npx -y codegraph-server
 
 ---
 
-## 7 Tools Available
+## 10 Tools Available
 
 Once indexed, AI agents (or the web UI) can use these tools:
 
@@ -60,6 +60,9 @@ Once indexed, AI agents (or the web UI) can use these tools:
 | `get_dependency_cycles` | "Are there circular imports?" | `get_dependency_cycles()` |
 | `get_critical_files` | "Which files are most important?" | `get_critical_files(10)` |
 | `search_symbols` | "Find something by name" | `search_symbols("user", kind="function")` |
+| `get_function_signature` | "What's the signature of this function?" | `get_function_signature("processOrder")` |
+| `get_module_dependencies` | "What does this file import/export?" | `get_module_dependencies("src/auth/handler.go")` |
+| `get_context_for_edit` | "What context do I need to edit this?" | `get_context_for_edit("validateInput")` |
 
 ---
 
@@ -67,7 +70,7 @@ Once indexed, AI agents (or the web UI) can use these tools:
 
 On first query, the server automatically indexes the current working directory using tree-sitter parsing. The index is stored in a local SQLite database at `.codegraph/graph.db`.
 
-**Supported languages:** Python, TypeScript, JavaScript, TSX, JSX.
+**Supported languages:** Python, TypeScript, JavaScript, TSX, JSX, Go, Rust, Java, Scala, Ruby, Lua, C, C++.
 
 **Incremental:** Files are SHA-256 hashed. Unchanged files are skipped on re-index.
 
@@ -78,8 +81,8 @@ On first query, the server automatically indexes the current working directory u
 The server hosts a web UI at `http://localhost:8080` with:
 
 - **Dashboard** — stats overview + interactive graph preview
-- **Graph Explorer** — full-screen force-directed graph
-- **7 Tool Pages** — form-based UI for each tool
+- **Graph Explorer** — full-screen force-directed graph with tooltips and edge labels
+- **10 Tool Pages** — form-based UI for each tool with summary bars
 - **Search** — fuzzy symbol search
 - **Setup / Re-index** — trigger indexing from the browser
 

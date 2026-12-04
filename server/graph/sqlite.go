@@ -170,19 +170,99 @@ func (s *SQLiteStore) GetChangeImpact(ctx context.Context, function string, chan
 	return results, rows.Err()
 }
 
-func (s *SQLiteStore) FindDeadCode(ctx context.Context, scope string) ([]Node, error) {
+// entryPointDecorators are decorators that mark functions as externally reachable
+// (framework route handlers, test fixtures, DI bindings, event handlers, etc.)
+var entryPointDecorators = map[string]bool{
+	// Python web frameworks
+	"get": true, "post": true, "put": true, "delete": true, "patch": true,
+	"route": true, "api_view": true, "action": true, "websocket": true,
+	// FastAPI / Flask / Django
+	"app": true, "router": true, "blueprint": true,
+	// Testing
+	"fixture": true, "parametrize": true, "mark": true,
+	"test": true, "before": true, "after": true,
+	// Celery / async tasks
+	"task": true, "shared_task": true, "periodic_task": true,
+	// Event / signal handlers
+	"receiver": true, "on_event": true, "listener": true, "handler": true,
+	"subscribe": true, "hook": true,
+	// Dependency injection
+	"inject": true, "provider": true, "singleton": true, "component": true,
+	// CLI
+	"command": true, "group": true, "argument": true, "option": true,
+	// TypeScript / JS
+	"Controller": true, "Get": true, "Post": true, "Put": true, "Delete": true,
+	"Patch": true, "Injectable": true, "Component": true, "Module": true,
+	"Resolver": true, "Subscription": true, "Query": true, "Mutation": true,
+	// Java / Spring
+	"RequestMapping": true, "GetMapping": true, "PostMapping": true,
+	"Bean": true, "Service": true, "Repository": true, "Autowired": true,
+	"EventListener": true, "Scheduled": true, "Override": true,
+}
+
+// dynamicDispatchPatterns are function names that indicate dynamic/reflective calls
+var dynamicDispatchPatterns = map[string]bool{
+	// Python
+	"getattr": true, "setattr": true, "delattr": true,
+	"__getattr__": true, "__getattribute__": true,
+	"importlib": true, "import_module": true,
+	// Go
+	"reflect": true, "ValueOf": true, "MethodByName": true, "Call": true,
+	// Java
+	"getMethod": true, "invoke": true, "getDeclaredMethod": true,
+	"forName": true, "newInstance": true,
+	// JS/TS
+	"eval": true, "Reflect": true, "Proxy": true,
+}
+
+func (s *SQLiteStore) FindDeadCode(ctx context.Context, scope string) (*DeadCodeResult, error) {
+	result := &DeadCodeResult{}
+
+	// Count entry points excluded: functions with no callers BUT decorated by entry-point decorators
+	entryPointQuery := `
+		SELECT COUNT(DISTINCT n.id)
+		FROM nodes n
+		JOIN edges e ON e.source_id = n.id AND e.kind = 'decorated_by'
+		WHERE n.kind IN ('function', 'method', 'async_function', 'async_method')
+		  AND (? = '' OR n.file_path LIKE ? || '%')
+		  AND NOT EXISTS (
+			SELECT 1 FROM edges e2 WHERE e2.target_id = n.id AND e2.kind = 'calls'
+		  )
+	`
+	_ = s.db.QueryRowContext(ctx, entryPointQuery, scope, scope).Scan(&result.EntryPointsExcluded)
+
+	// Count dynamic call sites: edges where target_name matches dynamic dispatch patterns
+	dynamicQuery := `
+		SELECT COUNT(*)
+		FROM edges e
+		JOIN nodes ns ON ns.id = e.source_id
+		WHERE e.kind = 'calls'
+		  AND (? = '' OR ns.file_path LIKE ? || '%')
+		  AND e.target_name IN (
+			'getattr', 'setattr', 'delattr', '__getattr__', '__getattribute__',
+			'import_module', 'reflect', 'ValueOf', 'MethodByName',
+			'getMethod', 'invoke', 'getDeclaredMethod', 'forName', 'newInstance',
+			'eval', 'Reflect', 'Proxy'
+		  )
+	`
+	_ = s.db.QueryRowContext(ctx, dynamicQuery, scope, scope).Scan(&result.DynamicCallSites)
+
+	// Main dead code query: exclude decorated entry points
 	query := `
 		SELECT n.id, n.kind, n.name, n.qualified_name, n.file_path, n.language,
 		       n.line_start, n.line_end, COALESCE(n.params, '') as params,
 		       COALESCE(n.return_type, '') as return_type,
 		       COALESCE(n.docstring, '') as docstring
 		FROM nodes n
-		WHERE n.kind IN ('function', 'method')
+		WHERE n.kind IN ('function', 'method', 'async_function', 'async_method')
 		  AND (? = '' OR n.file_path LIKE ? || '%')
 		  AND n.name NOT LIKE '\_%'
 		  AND n.name NOT IN ('main', '__init__', 'setup', 'teardown')
 		  AND NOT EXISTS (
 			SELECT 1 FROM edges e WHERE e.target_id = n.id AND e.kind = 'calls'
+		  )
+		  AND NOT EXISTS (
+			SELECT 1 FROM edges d WHERE d.source_id = n.id AND d.kind = 'decorated_by'
 		  )
 		ORDER BY n.file_path, n.line_start
 	`
@@ -192,7 +272,6 @@ func (s *SQLiteStore) FindDeadCode(ctx context.Context, scope string) ([]Node, e
 	}
 	defer rows.Close()
 
-	var results []Node
 	for rows.Next() {
 		var n Node
 		err := rows.Scan(&n.ID, &n.Kind, &n.Name, &n.QualifiedName, &n.FilePath,
@@ -200,9 +279,23 @@ func (s *SQLiteStore) FindDeadCode(ctx context.Context, scope string) ([]Node, e
 		if err != nil {
 			return nil, fmt.Errorf("scan dead_code: %w", err)
 		}
-		results = append(results, n)
+		result.Nodes = append(result.Nodes, n)
 	}
-	return results, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	// Build caveats
+	if result.EntryPointsExcluded > 0 {
+		result.Caveats = append(result.Caveats,
+			fmt.Sprintf("%d decorated entry points (route handlers, fixtures, etc.) excluded — not dead code", result.EntryPointsExcluded))
+	}
+	if result.DynamicCallSites > 0 {
+		result.Caveats = append(result.Caveats,
+			fmt.Sprintf("%d dynamic call sites (getattr, reflection, eval) detected — some 'dead' functions may be called dynamically", result.DynamicCallSites))
+	}
+
+	return result, nil
 }
 
 func (s *SQLiteStore) GetDependencyCycles(ctx context.Context, scope string) ([]CycleEntry, error) {

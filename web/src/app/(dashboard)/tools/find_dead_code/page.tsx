@@ -1,8 +1,8 @@
 "use client";
 
 import { useState, useEffect, useMemo, useRef } from "react";
-import { ChevronRight, ChevronDown } from "lucide-react";
-import { api, type Node } from "@/lib/api";
+import { ChevronRight, ChevronDown, AlertTriangle, ShieldCheck, Shield } from "lucide-react";
+import { api, type Node, type DeadCodeResult } from "@/lib/api";
 import ToolPanel, { ResultSection, SummaryBar, NodeCard, InputField, SubmitButton } from "@/components/ToolPanel";
 
 function FileGroup({ filePath, nodes, defaultExpanded = true }: { filePath: string; nodes: Node[]; defaultExpanded?: boolean }) {
@@ -43,7 +43,7 @@ function FileGroup({ filePath, nodes, defaultExpanded = true }: { filePath: stri
 
 export default function DeadCodePage() {
   const [scope, setScope] = useState("");
-  const [results, setResults] = useState<Node[] | null>(null);
+  const [results, setResults] = useState<DeadCodeResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const autoRan = useRef(false);
@@ -68,16 +68,21 @@ export default function DeadCodePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const nodes = results?.nodes ?? [];
+
   const grouped = useMemo(() => {
-    if (!results) return [];
+    if (!nodes.length) return [];
     const map = new Map<string, Node[]>();
-    for (const n of results) {
+    for (const n of nodes) {
       const arr = map.get(n.file_path) || [];
       arr.push(n);
       map.set(n.file_path, arr);
     }
     return [...map.entries()].sort((a, b) => a[0].localeCompare(b[0]));
-  }, [results]);
+  }, [nodes]);
+
+  const hasWarnings = results && (results.dynamic_call_sites > 0 || results.entry_points_excluded > 0);
+  const highConfidence = results && results.dynamic_call_sites === 0 && results.entry_points_excluded === 0;
 
   return (
     <ToolPanel title="Dead Code" description="Find functions and methods with zero callers.">
@@ -88,17 +93,56 @@ export default function DeadCodePage() {
 
       {error && <div className="mt-4 text-sm" style={{ color: "var(--red)" }}>{error}</div>}
 
-      {results && results.length > 0 && (
+      {results && nodes.length > 0 && (
         <SummaryBar>
-          <span className="font-medium">Found {results.length} potentially dead functions</span>
+          <span className="font-medium">Found {nodes.length} potentially dead functions</span>
           <span>·</span>
           <span>across {grouped.length} files</span>
+          {results.entry_points_excluded > 0 && (
+            <>
+              <span>·</span>
+              <span className="flex items-center gap-1">
+                <Shield size={12} />
+                {results.entry_points_excluded} entry points excluded
+              </span>
+            </>
+          )}
+          {results.dynamic_call_sites > 0 && (
+            <>
+              <span>·</span>
+              <span className="flex items-center gap-1" style={{ color: "#f59e0b" }}>
+                <AlertTriangle size={12} />
+                {results.dynamic_call_sites} dynamic call sites
+              </span>
+            </>
+          )}
+          {highConfidence && nodes.length > 0 && (
+            <>
+              <span>·</span>
+              <span className="flex items-center gap-1" style={{ color: "#22c55e" }}>
+                <ShieldCheck size={12} />
+                high confidence
+              </span>
+            </>
+          )}
         </SummaryBar>
       )}
 
-      <ResultSection loading={loading} empty={results !== null && results.length === 0}>
-        {grouped.map(([filePath, nodes]) => (
-          <FileGroup key={filePath} filePath={filePath} nodes={nodes} />
+      {results?.caveats && results.caveats.length > 0 && (
+        <div className="mt-3 space-y-1.5">
+          {results.caveats.map((caveat, i) => (
+            <div key={i} className="flex items-start gap-2 text-xs px-3 py-2 rounded-lg"
+              style={{ background: "rgba(245, 158, 11, 0.1)", border: "1px solid rgba(245, 158, 11, 0.3)", color: "#f59e0b" }}>
+              <AlertTriangle size={12} className="mt-0.5 shrink-0" />
+              {caveat}
+            </div>
+          ))}
+        </div>
+      )}
+
+      <ResultSection loading={loading} empty={results !== null && nodes.length === 0}>
+        {grouped.map(([filePath, fileNodes]) => (
+          <FileGroup key={filePath} filePath={filePath} nodes={fileNodes} />
         ))}
       </ResultSection>
     </ToolPanel>

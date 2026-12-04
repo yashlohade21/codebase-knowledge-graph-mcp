@@ -39,6 +39,13 @@ export interface CycleEntry {
   nodes: Node[];
 }
 
+export interface DeadCodeResult {
+  nodes: Node[];
+  entry_points_excluded: number;
+  dynamic_call_sites: number;
+  caveats?: string[];
+}
+
 export interface CriticalFile {
   file_path: string;
   score: number;
@@ -140,7 +147,7 @@ export const api = {
     }),
 
   findDeadCode: (scope: string) =>
-    api.callTool<Node[]>("find_dead_code", { scope }),
+    api.callTool<DeadCodeResult>("find_dead_code", { scope }),
 
   getDependencyCycles: (scope: string) =>
     api.callTool<CycleEntry[]>("get_dependency_cycles", { scope }),

@@ -315,10 +315,19 @@ func (h *Handler) handleDeadCode(ctx context.Context, args json.RawMessage) (int
 		return nil, err
 	}
 	files := make(map[string]bool)
-	for _, n := range data {
+	for _, n := range data.Nodes {
 		files[n.FilePath] = true
 	}
-	summary := fmt.Sprintf("Found %d potentially dead functions across %d files", len(data), len(files))
+	summary := fmt.Sprintf("Found %d potentially dead functions across %d files", len(data.Nodes), len(files))
+	if data.EntryPointsExcluded > 0 {
+		summary += fmt.Sprintf(" | %d decorated entry points excluded (route handlers, fixtures, DI)", data.EntryPointsExcluded)
+	}
+	if data.DynamicCallSites > 0 {
+		summary += fmt.Sprintf(" | %d dynamic call sites detected — results may have false positives", data.DynamicCallSites)
+	}
+	if data.DynamicCallSites == 0 && data.EntryPointsExcluded == 0 {
+		summary += " | no dynamic dispatch or decorated entry points detected — high confidence"
+	}
 	return ToolResult{Summary: summary, Data: data}, nil
 }
 

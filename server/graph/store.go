@@ -104,12 +104,20 @@ type ContextForEditResult struct {
 	FileSymbols   []Node        `json:"file_symbols"`
 }
 
+// DeadCodeResult is the enriched result of FindDeadCode
+type DeadCodeResult struct {
+	Nodes               []Node   `json:"nodes"`
+	EntryPointsExcluded int      `json:"entry_points_excluded"`
+	DynamicCallSites    int      `json:"dynamic_call_sites"`
+	Caveats             []string `json:"caveats,omitempty"`
+}
+
 // Store defines the graph query interface
 type Store interface {
 	GetCallGraph(ctx context.Context, function string, depth int) ([]CallGraphEntry, error)
 	GetCallers(ctx context.Context, function string) ([]Node, error)
 	GetChangeImpact(ctx context.Context, function string, changeType string) ([]ImpactEntry, error)
-	FindDeadCode(ctx context.Context, scope string) ([]Node, error)
+	FindDeadCode(ctx context.Context, scope string) (*DeadCodeResult, error)
 	GetDependencyCycles(ctx context.Context, scope string) ([]CycleEntry, error)
 	GetCriticalFiles(ctx context.Context, topN int) ([]CriticalFile, error)
 	SearchSymbols(ctx context.Context, query string, kind string) ([]SearchResult, error)

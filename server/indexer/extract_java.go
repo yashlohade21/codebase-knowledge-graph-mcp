@@ -62,6 +62,9 @@ func visitJavaNode(node *sitter.Node, source []byte, filePath, moduleName, scope
 				Docstring:           docstring,
 			})
 
+			// Extract annotations as decorated_by edges
+			emitJavaAnnotationEdges(node, source, filePath, qualifiedName, result)
+
 			// Extract superclass and interfaces
 			extractJavaInheritance(node, source, filePath, qualifiedName, result)
 
@@ -99,6 +102,9 @@ func visitJavaNode(node *sitter.Node, source []byte, filePath, moduleName, scope
 				ParentQualifiedName: &parentQN,
 				Docstring:           docstring,
 			})
+
+			// Extract annotations as decorated_by edges
+			emitJavaAnnotationEdges(node, source, filePath, qualifiedName, result)
 
 			if body := node.ChildByFieldName("body"); body != nil {
 				visitJavaNode(body, source, filePath, moduleName, qualifiedName, result)
@@ -199,4 +205,45 @@ func extractJavaReturnType(node *sitter.Node, source []byte) *string {
 	}
 	text := nodeText(rt, source)
 	return &text
+}
+
+// emitJavaAnnotationEdges scans siblings/children for annotation nodes and emits decorated_by edges.
+// In tree-sitter Java, annotations are siblings preceding the declaration inside a modifiers node,
+// or direct children of the declaration node.
+func emitJavaAnnotationEdges(node *sitter.Node, source []byte, filePath, symQN string, result *ParseResult) {
+	for i := 0; i < int(node.ChildCount()); i++ {
+		child := node.Child(i)
+		if child.Type() == "modifiers" {
+			for j := 0; j < int(child.ChildCount()); j++ {
+				mod := child.Child(j)
+				if mod.Type() == "marker_annotation" || mod.Type() == "annotation" {
+					annotName := extractJavaAnnotationName(mod, source)
+					if annotName != "" {
+						result.Edges = append(result.Edges, EdgeRecord{
+							Kind:                "decorated_by",
+							SourceQualifiedName: symQN,
+							TargetName:          annotName,
+							FilePath:            filePath,
+							Line:                int(mod.StartPoint().Row) + 1,
+						})
+					}
+				}
+			}
+		}
+	}
+}
+
+func extractJavaAnnotationName(node *sitter.Node, source []byte) string {
+	for i := 0; i < int(node.ChildCount()); i++ {
+		child := node.Child(i)
+		if child.Type() == "identifier" {
+			return nodeText(child, source)
+		}
+		if child.Type() == "scoped_identifier" {
+			// e.g. @org.springframework.web.bind.annotation.GetMapping
+			parts := strings.Split(nodeText(child, source), ".")
+			return parts[len(parts)-1]
+		}
+	}
+	return ""
 }

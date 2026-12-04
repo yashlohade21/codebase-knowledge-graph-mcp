@@ -315,7 +315,7 @@ func isPythonBuiltin(name string) bool {
 		"print": true, "len": true, "range": true, "str": true, "int": true,
 		"float": true, "bool": true, "list": true, "dict": true, "set": true,
 		"tuple": true, "type": true, "isinstance": true, "issubclass": true,
-		"hasattr": true, "getattr": true, "setattr": true, "super": true,
+		"hasattr": true, "super": true,
 		"property": true, "staticmethod": true, "classmethod": true,
 		"enumerate": true, "zip": true, "map": true, "filter": true,
 		"sorted": true, "reversed": true, "any": true, "all": true,

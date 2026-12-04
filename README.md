@@ -37,7 +37,7 @@ Once indexed, AI agents (or the web UI) can use these tools:
 | `get_call_graph` | "What does this function call?" | `get_call_graph("create_user", depth=3)` |
 | `get_callers` | "Who calls this function?" | `get_callers("send_email")` |
 | `get_change_impact` | "What breaks if I change this?" | `get_change_impact("validate_input", "signature")` |
-| `find_dead_code` | "What's never called?" | `find_dead_code("src/services/")` |
+| `find_dead_code` | "What's never called?" (excludes decorated entry points, warns on dynamic dispatch) | `find_dead_code("src/services/")` |
 | `get_dependency_cycles` | "Are there circular imports?" | `get_dependency_cycles()` |
 | `get_critical_files` | "Which files are most important?" | `get_critical_files(10)` |
 | `search_symbols` | "Find something by name" | `search_symbols("user", kind="function")` |
@@ -64,7 +64,7 @@ Once indexed, AI agents (or the web UI) can use these tools:
 | **TypeScript** | `.ts`, `.tsx` | functions, arrow functions, classes, methods, imports, exports, calls, heritage, decorators, class field methods |
 | **JavaScript** | `.js`, `.jsx` | functions, arrow functions, classes, methods, imports, calls |
 | **Go** | `.go` | functions, methods, structs, interfaces, imports, calls, interface satisfaction |
-| **Java** | `.java` | classes, methods, imports, calls, inheritance |
+| **Java** | `.java` | classes, methods, imports, calls, inheritance, annotations |
 | **C** | `.c`, `.h` | functions, calls, includes |
 | **C++** | `.cpp`, `.hpp`, `.cc`, `.cxx` | functions, classes, methods, calls, includes, inheritance |
 | **Rust** | `.rs` | functions, structs, impls, traits, calls, use declarations |
@@ -182,7 +182,7 @@ On first query or via the web UI, the server indexes your codebase:
 
 1. Walks your project directory, skipping `.git`, `node_modules`, `__pycache__`, `venv`, `vendor`, `dist`, `build`, etc.
 2. Parses each source file using tree-sitter (built into the binary)
-3. Extracts **nodes** (functions, classes, methods, modules) and **edges** (calls, imports, inheritance, decorators, interface implementations)
+3. Extracts **nodes** (functions, classes, methods, modules) and **edges** (calls, imports, inheritance, decorators, annotations, interface implementations)
 4. Stores everything in SQLite at `.codegraph/graph.db`
 5. Resolves edges in 4 passes with confidence scoring:
    - Same file, exact name match (confidence 1.0)
@@ -190,6 +190,16 @@ On first query or via the web UI, the server indexes your codebase:
    - Qualified name suffix match, most specific first (confidence 0.75)
    - Any name match, last resort (confidence 0.5)
 6. The call graph filters out edges with confidence below 0.6
+
+### Dead Code Awareness
+
+`find_dead_code` doesn't just report functions with zero callers — it understands the difference between truly dead code and framework entry points:
+
+- **Decorated entry points excluded:** Functions with `@app.get`, `@GetMapping`, `@Injectable`, `@fixture`, `@task`, etc. are recognized as externally reachable and excluded from dead code results
+- **Dynamic dispatch detection:** Calls to `getattr()`, `reflect`, `eval`, `invoke()` are counted. When present, the response includes a caveat: *"N dynamic call sites detected — results may have false positives"*
+- **Confidence signaling:** Each response tells the AI agent whether results are high-confidence (no dynamic dispatch) or should be treated as suggestions
+
+Supported: Python decorators, TypeScript/JS decorators, Java annotations.
 
 **Incremental:** Files are SHA-256 hashed. Unchanged files are skipped on re-index.
 
