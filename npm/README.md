@@ -45,6 +45,41 @@ Add to your MCP config:
 claude mcp add codegraph -- npx -y codegraph-server
 ```
 
+### One-Command Setup (All Tools)
+
+Configures Claude Code, Claude Desktop, and Cursor in one shot:
+
+```bash
+npx -p codegraph-server codegraph-setup
+```
+
+Or if you installed globally:
+
+```bash
+codegraph-setup
+```
+
+This installs:
+- `/codegraph` slash command for Claude Code (natural language interface)
+- MCP server config for Claude Desktop and Cursor
+
+---
+
+## `/codegraph` Slash Command
+
+After setup, type `/codegraph` followed by anything in Claude Code:
+
+```
+/codegraph analyze this codebase
+/codegraph what breaks if I change handleAuth
+/codegraph find dead code in src/
+/codegraph trace the call chain of resolveEdges
+/codegraph what does server/graph/sqlite.go import
+/codegraph is it safe to refactor validateInput
+```
+
+It understands vague requests and picks the right tools automatically.
+
 ---
 
 ## 10 Tools Available

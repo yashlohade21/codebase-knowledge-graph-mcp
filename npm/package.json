@@ -21,7 +21,8 @@
   "author": "Yash Lohade (https://github.com/yashlohade21)",
   "license": "MIT",
   "bin": {
-    "codegraph-server": "bin/codegraph-server"
+    "codegraph-server": "bin/codegraph-server",
+    "codegraph-setup": "setup-command.js"
   },
   "scripts": {
     "postinstall": "node install.js"
@@ -29,6 +30,7 @@
   "files": [
     "bin/",
     "install.js",
+    "setup-command.js",
     "README.md"
   ]
 }
