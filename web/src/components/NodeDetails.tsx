@@ -8,9 +8,10 @@ import Link from "next/link";
 interface Props {
   node: GraphNode | null;
   onClose: () => void;
+  edgeCounts?: { in: number; out: number };
 }
 
-export default function NodeDetails({ node, onClose }: Props) {
+export default function NodeDetails({ node, onClose, edgeCounts }: Props) {
   if (!node) return null;
 
   return (
@@ -48,6 +49,36 @@ export default function NodeDetails({ node, onClose }: Props) {
           <dt className="font-medium text-white/60">Language</dt>
           <dd className="capitalize">{node.language}</dd>
         </div>
+        {node.lineStart > 0 && (
+          <div>
+            <dt className="font-medium text-white/60">Lines</dt>
+            <dd>{node.lineEnd > node.lineStart ? `${node.lineStart}-${node.lineEnd}` : node.lineStart}</dd>
+          </div>
+        )}
+        {node.params && (
+          <div>
+            <dt className="font-medium text-white/60">Parameters</dt>
+            <dd className="break-all font-mono text-xs">{node.params}</dd>
+          </div>
+        )}
+        {node.returnType && (
+          <div>
+            <dt className="font-medium text-white/60">Returns</dt>
+            <dd className="font-mono text-xs">{node.returnType}</dd>
+          </div>
+        )}
+        {node.docstring && (
+          <div>
+            <dt className="font-medium text-white/60">Docstring</dt>
+            <dd className="text-xs">{node.docstring.length > 200 ? node.docstring.slice(0, 200) + "..." : node.docstring}</dd>
+          </div>
+        )}
+        {edgeCounts && (edgeCounts.in > 0 || edgeCounts.out > 0) && (
+          <div>
+            <dt className="font-medium text-white/60">Connections</dt>
+            <dd>{edgeCounts.in} incoming, {edgeCounts.out} outgoing</dd>
+          </div>
+        )}
       </dl>
 
       <div className="mt-3 pt-3 border-t flex flex-col gap-1" style={{ borderColor: "var(--border)" }}>
@@ -71,6 +102,20 @@ export default function NodeDetails({ node, onClose }: Props) {
           style={{ color: "var(--accent)" }}
         >
           Analyze impact
+        </Link>
+        <Link
+          href={`/tools/get_function_signature?function=${encodeURIComponent(node.qualifiedName)}`}
+          className="text-xs px-2 py-1 rounded hover:bg-white/5"
+          style={{ color: "var(--accent)" }}
+        >
+          View signature
+        </Link>
+        <Link
+          href={`/tools/get_module_dependencies?file_path=${encodeURIComponent(node.filePath)}`}
+          className="text-xs px-2 py-1 rounded hover:bg-white/5"
+          style={{ color: "var(--accent)" }}
+        >
+          Module dependencies
         </Link>
       </div>
     </div>

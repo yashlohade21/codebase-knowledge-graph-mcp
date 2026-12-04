@@ -56,11 +56,46 @@ export interface Stats {
   language_breakdown: Record<string, number>;
   total_nodes: number;
   total_edges: number;
+  file_count: number;
+  directory_roots: string[];
+  last_indexed_at?: string;
 }
 
 export interface GraphData {
   nodes: Node[];
   edges: Edge[];
+}
+
+export interface FunctionSignatureResult {
+  node: Node;
+  docstring: string;
+  parent: Node | null;
+  children: Node[];
+}
+
+export interface ModuleDependenciesResult {
+  file_path: string;
+  imports: Node[];
+  imported_by: Node[];
+  symbols: Node[];
+}
+
+export interface ImpactSummary {
+  high: number;
+  medium: number;
+  low: number;
+}
+
+export interface ContextForEditResult {
+  target: Node;
+  signature: string;
+  docstring: string;
+  callers: Node[];
+  callees: Node[];
+  parent: Node | null;
+  siblings: Node[];
+  impact_summary: ImpactSummary;
+  file_symbols: Node[];
 }
 
 async function fetchJSON<T>(url: string, options?: RequestInit): Promise<T> {
@@ -115,6 +150,15 @@ export const api = {
 
   searchSymbols: (query: string, kind?: string) =>
     api.callTool<SearchResult[]>("search_symbols", { query, kind: kind || "" }),
+
+  getFunctionSignature: (symbol: string) =>
+    api.callTool<FunctionSignatureResult>("get_function_signature", { function: symbol }),
+
+  getModuleDependencies: (filePath: string) =>
+    api.callTool<ModuleDependenciesResult>("get_module_dependencies", { file_path: filePath }),
+
+  getContextForEdit: (symbol: string) =>
+    api.callTool<ContextForEditResult>("get_context_for_edit", { function: symbol }),
 
   startIndex: (path: string, languages: string[]) =>
     fetchJSON<{ status: string }>("/index", {

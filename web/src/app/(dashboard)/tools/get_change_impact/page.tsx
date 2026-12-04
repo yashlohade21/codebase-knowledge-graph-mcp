@@ -4,7 +4,7 @@ import { Suspense, useState, useMemo } from "react";
 import { useSearchParams } from "next/navigation";
 import { ChevronRight, ChevronDown } from "lucide-react";
 import { api, type ImpactEntry } from "@/lib/api";
-import ToolPanel, { ResultSection, NodeCard, SearchableInput, SelectField, SubmitButton } from "@/components/ToolPanel";
+import ToolPanel, { ResultSection, SummaryBar, NodeCard, SearchableInput, SelectField, SubmitButton } from "@/components/ToolPanel";
 
 const SEVERITY_CONFIG: Record<string, { color: string; bg: string; label: string }> = {
   high: { color: "var(--red)", bg: "rgba(239,68,68,0.08)", label: "HIGH" },
@@ -130,18 +130,20 @@ function ChangeImpactInner() {
 
       {error && <div className="mt-4 text-sm" style={{ color: "var(--red)" }}>{error}</div>}
 
-      {summary && (
-        <div className="mt-4 flex gap-3 text-xs">
-          <span className="px-2 py-1 rounded font-medium" style={{ background: "rgba(239,68,68,0.15)", color: "var(--red)" }}>
+      {summary && results && (
+        <SummaryBar>
+          <span className="font-medium">{results.length} affected nodes</span>
+          <span>·</span>
+          <span className="px-2 py-0.5 rounded font-medium" style={{ background: "rgba(239,68,68,0.15)", color: "var(--red)" }}>
             {summary.high} high
           </span>
-          <span className="px-2 py-1 rounded font-medium" style={{ background: "rgba(234,179,8,0.15)", color: "var(--yellow)" }}>
+          <span className="px-2 py-0.5 rounded font-medium" style={{ background: "rgba(234,179,8,0.15)", color: "var(--yellow)" }}>
             {summary.medium} medium
           </span>
-          <span className="px-2 py-1 rounded font-medium" style={{ background: "rgba(34,197,94,0.15)", color: "var(--green)" }}>
+          <span className="px-2 py-0.5 rounded font-medium" style={{ background: "rgba(34,197,94,0.15)", color: "var(--green)" }}>
             {summary.low} low
           </span>
-        </div>
+        </SummaryBar>
       )}
 
       <ResultSection loading={loading} empty={results !== null && results.length === 0}>

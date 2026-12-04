@@ -4,7 +4,7 @@ import { Suspense, useState, useMemo } from "react";
 import { useSearchParams } from "next/navigation";
 import { ChevronRight, ChevronDown } from "lucide-react";
 import { api, type Node } from "@/lib/api";
-import ToolPanel, { ResultSection, NodeCard, SearchableInput, SubmitButton } from "@/components/ToolPanel";
+import ToolPanel, { ResultSection, SummaryBar, NodeCard, SearchableInput, SubmitButton } from "@/components/ToolPanel";
 
 function FileGroup({ filePath, nodes, defaultExpanded = true }: { filePath: string; nodes: Node[]; defaultExpanded?: boolean }) {
   const [expanded, setExpanded] = useState(defaultExpanded);
@@ -81,6 +81,14 @@ function CallersInner() {
       </div>
 
       {error && <div className="mt-4 text-sm" style={{ color: "var(--red)" }}>{error}</div>}
+
+      {results && results.length > 0 && (
+        <SummaryBar>
+          <span className="font-medium">Found {results.length} callers</span>
+          <span>·</span>
+          <span>across {grouped.length} files</span>
+        </SummaryBar>
+      )}
 
       <ResultSection loading={loading} empty={results !== null && results.length === 0}>
         {grouped.map(([filePath, nodes]) => (

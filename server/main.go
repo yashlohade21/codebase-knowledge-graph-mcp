@@ -14,8 +14,12 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
+	"sync"
 	"syscall"
+	"time"
 
+	"github.com/fsnotify/fsnotify"
 	_ "modernc.org/sqlite"
 
 	"github.com/yashlohade21/codebase-knowledge-graph-mcp/server/graph"
@@ -49,6 +53,8 @@ type rpcError struct {
 func main() {
 	dbPath := flag.String("db", "", "Path to SQLite database (default: .codegraph/graph.db)")
 	httpPort := flag.String("port", "", "HTTP port (default: 8080)")
+	watchMode := flag.Bool("watch", false, "Watch indexed directory for changes and re-index automatically")
+	watchDir := flag.String("dir", "", "Directory to watch (required when --watch is set)")
 	flag.Parse()
 
 	// Determine DB path
@@ -155,6 +161,19 @@ func main() {
 		log.Println("stdin closed, HTTP server still running")
 	}()
 
+	// Start file watcher if enabled
+	if *watchMode {
+		dir := *watchDir
+		if dir == "" {
+			log.Fatal("--dir is required when --watch is set")
+		}
+		absDir, err := filepath.Abs(dir)
+		if err != nil {
+			log.Fatalf("Failed to resolve watch directory: %v", err)
+		}
+		go watchAndReindex(ctx, db, absDir)
+	}
+
 	// Wait for SIGINT/SIGTERM
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
@@ -175,7 +194,7 @@ func handleRequest(ctx context.Context, handler *handlers.Handler, req jsonRPCRe
 				},
 				"serverInfo": map[string]interface{}{
 					"name":    "codebase-knowledge-graph",
-					"version": "0.2.0",
+					"version": "0.3.0",
 				},
 			},
 		}
@@ -223,16 +242,28 @@ func handleRequest(ctx context.Context, handler *handlers.Handler, req jsonRPCRe
 			}
 		}
 
-		resultJSON, _ := json.Marshal(result)
+		toolResult, ok := result.(handlers.ToolResult)
+		if !ok {
+			// Fallback for non-ToolResult responses
+			resultJSON, _ := json.Marshal(result)
+			return jsonRPCResponse{
+				JSONRPC: "2.0",
+				ID:      req.ID,
+				Result: map[string]interface{}{
+					"content": []map[string]interface{}{
+						{"type": "text", "text": string(resultJSON)},
+					},
+				},
+			}
+		}
+		dataJSON, _ := json.Marshal(toolResult.Data)
 		return jsonRPCResponse{
 			JSONRPC: "2.0",
 			ID:      req.ID,
 			Result: map[string]interface{}{
 				"content": []map[string]interface{}{
-					{
-						"type": "text",
-						"text": string(resultJSON),
-					},
+					{"type": "text", "text": toolResult.Summary},
+					{"type": "text", "text": string(dataJSON)},
 				},
 			},
 		}
@@ -242,6 +273,103 @@ func handleRequest(ctx context.Context, handler *handlers.Handler, req jsonRPCRe
 			JSONRPC: "2.0",
 			ID:      req.ID,
 			Error:   &rpcError{Code: -32601, Message: fmt.Sprintf("Method not found: %s", req.Method)},
+		}
+	}
+}
+
+// watchAndReindex watches a directory for file changes and re-indexes changed files.
+func watchAndReindex(ctx context.Context, db *sql.DB, rootDir string) {
+	watcher, err := fsnotify.NewWatcher()
+	if err != nil {
+		log.Printf("Failed to create file watcher: %v", err)
+		return
+	}
+	defer watcher.Close()
+
+	ignoreDirs := map[string]bool{
+		"node_modules": true, "__pycache__": true, "target": true,
+		"dist": true, "build": true, ".git": true, "venv": true,
+		".venv": true, ".next": true, ".tox": true, "vendor": true,
+		"out": true, ".codegraph": true,
+	}
+
+	// Walk and add all directories
+	filepath.Walk(rootDir, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return nil
+		}
+		if info.IsDir() {
+			name := info.Name()
+			if strings.HasPrefix(name, ".") && name != "." && path != rootDir {
+				return filepath.SkipDir
+			}
+			if ignoreDirs[name] {
+				return filepath.SkipDir
+			}
+			if watchErr := watcher.Add(path); watchErr != nil {
+				log.Printf("Watch add error: %s: %v", path, watchErr)
+			}
+			return nil
+		}
+		return nil
+	})
+
+	log.Printf("File watcher started on %s", rootDir)
+
+	var mu sync.Mutex
+	pending := make(map[string]bool)
+	var timer *time.Timer
+
+	for {
+		select {
+		case event, ok := <-watcher.Events:
+			if !ok {
+				return
+			}
+			if event.Op&(fsnotify.Create|fsnotify.Write|fsnotify.Remove) == 0 {
+				continue
+			}
+
+			// Add new directories to watcher
+			if event.Op&fsnotify.Create != 0 {
+				if info, err := os.Stat(event.Name); err == nil && info.IsDir() {
+					name := info.Name()
+					if !strings.HasPrefix(name, ".") && !ignoreDirs[name] {
+						watcher.Add(event.Name)
+					}
+					continue
+				}
+			}
+
+			mu.Lock()
+			pending[event.Name] = true
+			if timer != nil {
+				timer.Stop()
+			}
+			timer = time.AfterFunc(500*time.Millisecond, func() {
+				mu.Lock()
+				files := make([]string, 0, len(pending))
+				for f := range pending {
+					files = append(files, f)
+				}
+				pending = make(map[string]bool)
+				mu.Unlock()
+
+				for _, f := range files {
+					if err := indexer.IndexFile(ctx, db, rootDir, f); err != nil {
+						log.Printf("Re-index error: %s: %v", f, err)
+					} else {
+						log.Printf("Re-indexed: %s", f)
+					}
+				}
+			})
+			mu.Unlock()
+
+		case err, ok := <-watcher.Errors:
+			if !ok {
+				return
+			}
+			log.Printf("Watcher error: %v", err)
 		}
 	}
 }

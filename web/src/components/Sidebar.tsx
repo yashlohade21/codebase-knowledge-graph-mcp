@@ -13,6 +13,9 @@ import {
   Crown,
   Search,
   RotateCcw,
+  Code2,
+  Package,
+  Pencil,
 } from "lucide-react";
 
 const NAV_ITEMS = [
@@ -24,6 +27,9 @@ const NAV_ITEMS = [
   { href: "/tools/find_dead_code", label: "Dead Code", icon: Skull },
   { href: "/tools/get_dependency_cycles", label: "Dep Cycles", icon: RefreshCw },
   { href: "/tools/get_critical_files", label: "Critical Files", icon: Crown },
+  { href: "/tools/get_function_signature", label: "Fn Signature", icon: Code2 },
+  { href: "/tools/get_module_dependencies", label: "Module Deps", icon: Package },
+  { href: "/tools/get_context_for_edit", label: "Edit Context", icon: Pencil },
   { href: "/tools/search_symbols", label: "Search", icon: Search },
 ];
 

@@ -9,6 +9,11 @@ export interface GraphNode {
   qualifiedName: string;
   color: string;
   val: number; // node size
+  lineStart: number;
+  lineEnd: number;
+  params: string;
+  returnType: string;
+  docstring: string;
 }
 
 export interface GraphLink {
@@ -71,6 +76,11 @@ export function toForceGraphData(nodes: Node[], edges: Edge[]): ForceGraphData {
     qualifiedName: n.qualified_name,
     color: getNodeColor(n.kind),
     val: NODE_SIZES[n.kind] || 3,
+    lineStart: n.line_start,
+    lineEnd: n.line_end,
+    params: n.params || "",
+    returnType: n.return_type || "",
+    docstring: n.docstring || "",
   }));
 
   const graphLinks: GraphLink[] = edges

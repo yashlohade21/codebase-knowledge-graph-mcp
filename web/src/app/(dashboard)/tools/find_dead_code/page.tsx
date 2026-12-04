@@ -3,7 +3,7 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import { ChevronRight, ChevronDown } from "lucide-react";
 import { api, type Node } from "@/lib/api";
-import ToolPanel, { ResultSection, NodeCard, InputField, SubmitButton } from "@/components/ToolPanel";
+import ToolPanel, { ResultSection, SummaryBar, NodeCard, InputField, SubmitButton } from "@/components/ToolPanel";
 
 function FileGroup({ filePath, nodes, defaultExpanded = true }: { filePath: string; nodes: Node[]; defaultExpanded?: boolean }) {
   const [expanded, setExpanded] = useState(defaultExpanded);
@@ -89,9 +89,11 @@ export default function DeadCodePage() {
       {error && <div className="mt-4 text-sm" style={{ color: "var(--red)" }}>{error}</div>}
 
       {results && results.length > 0 && (
-        <div className="mt-4 text-xs" style={{ color: "var(--text-muted)" }}>
-          Found {results.length} dead code entries across {grouped.length} files
-        </div>
+        <SummaryBar>
+          <span className="font-medium">Found {results.length} potentially dead functions</span>
+          <span>·</span>
+          <span>across {grouped.length} files</span>
+        </SummaryBar>
       )}
 
       <ResultSection loading={loading} empty={results !== null && results.length === 0}>

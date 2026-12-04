@@ -316,7 +316,6 @@ func (s *SQLiteStore) GetCriticalFiles(ctx context.Context, topN int) ([]Critica
 }
 
 func (s *SQLiteStore) SearchSymbols(ctx context.Context, query string, kind string) ([]SearchResult, error) {
-	// SQLite doesn't have pg_trgm, so use LIKE for matching and Go-side scoring
 	likePattern := "%" + query + "%"
 	sqlQuery := `
 		SELECT n.id, n.kind, n.name, n.qualified_name, n.file_path, n.language,
@@ -324,20 +323,17 @@ func (s *SQLiteStore) SearchSymbols(ctx context.Context, query string, kind stri
 		       COALESCE(n.return_type, '') as return_type,
 		       COALESCE(n.docstring, '') as docstring
 		FROM nodes n
-		WHERE n.name LIKE ?
+		WHERE (n.name LIKE ? OR n.qualified_name LIKE ?)
 		  AND (? = '' OR n.kind = ?)
-		ORDER BY
-		  CASE WHEN n.name = ? THEN 0
-		       WHEN n.name LIKE ? || '%' THEN 1
-		       ELSE 2 END,
-		  LENGTH(n.name)
-		LIMIT 20
+		LIMIT 200
 	`
-	rows, err := s.db.QueryContext(ctx, sqlQuery, likePattern, kind, kind, query, query)
+	rows, err := s.db.QueryContext(ctx, sqlQuery, likePattern, likePattern, kind, kind)
 	if err != nil {
 		return nil, fmt.Errorf("search_symbols: %w", err)
 	}
 	defer rows.Close()
+
+	queryLower := strings.ToLower(query)
 
 	var results []SearchResult
 	for rows.Next() {
@@ -348,10 +344,69 @@ func (s *SQLiteStore) SearchSymbols(ctx context.Context, query string, kind stri
 		if err != nil {
 			return nil, fmt.Errorf("scan search: %w", err)
 		}
-		r.Similarity = levenshteinSimilarity(strings.ToLower(query), strings.ToLower(r.Node.Name))
+
+		nameLower := strings.ToLower(r.Node.Name)
+		qualLower := strings.ToLower(r.Node.QualifiedName)
+
+		// Scoring: exact > prefix > name contains > qualified_name contains
+		var score float64
+		switch {
+		case nameLower == queryLower:
+			score = 1.0
+		case strings.HasPrefix(nameLower, queryLower):
+			score = 0.9
+		case strings.Contains(nameLower, queryLower):
+			score = 0.6
+		case strings.Contains(qualLower, queryLower):
+			score = 0.7
+		default:
+			score = trigramScore(queryLower, nameLower)
+		}
+
+		// Boost functions and methods over variables
+		switch r.Node.Kind {
+		case "function", "method":
+			score += 0.05
+		case "class", "interface":
+			score += 0.03
+		}
+
+		// Levenshtein as tiebreaker
+		score += levenshteinSimilarity(queryLower, nameLower) * 0.01
+
+		r.Similarity = score
 		results = append(results, r)
 	}
-	return results, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	// Sort by score descending
+	for i := 1; i < len(results); i++ {
+		for j := i; j > 0 && results[j].Similarity > results[j-1].Similarity; j-- {
+			results[j], results[j-1] = results[j-1], results[j]
+		}
+	}
+
+	if len(results) > 50 {
+		results = results[:50]
+	}
+	return results, nil
+}
+
+// trigramScore scores how many 3-char windows of query appear in target
+func trigramScore(query, target string) float64 {
+	if len(query) < 3 {
+		return 0.0
+	}
+	trigrams := len(query) - 2
+	matches := 0
+	for i := 0; i <= len(query)-3; i++ {
+		if strings.Contains(target, query[i:i+3]) {
+			matches++
+		}
+	}
+	return float64(matches) / float64(trigrams) * 0.5
 }
 
 func (s *SQLiteStore) GetFullGraph(ctx context.Context) ([]Node, []Edge, error) {
@@ -455,6 +510,41 @@ func (s *SQLiteStore) GetStats(ctx context.Context) (*Stats, error) {
 		stats.LanguageBreakdown[lang] = count
 	}
 	rows.Close()
+
+	// Distinct file count
+	var fileCount int
+	err = s.db.QueryRowContext(ctx, `SELECT COUNT(DISTINCT file_path) FROM nodes`).Scan(&fileCount)
+	if err == nil {
+		stats.FileCount = fileCount
+	}
+
+	// Top-level directory roots
+	dirRows, err := s.db.QueryContext(ctx, `
+		SELECT DISTINCT
+			CASE WHEN INSTR(file_path, '/') > 0
+				THEN SUBSTR(file_path, 1, INSTR(file_path, '/') - 1)
+				ELSE file_path
+			END AS root
+		FROM nodes
+		WHERE file_path != ''
+		ORDER BY root
+	`)
+	if err == nil {
+		for dirRows.Next() {
+			var root string
+			if err := dirRows.Scan(&root); err == nil && root != "" {
+				stats.DirectoryRoots = append(stats.DirectoryRoots, root)
+			}
+		}
+		dirRows.Close()
+	}
+
+	// Last indexed timestamp (if file_index_state table exists)
+	var lastIndexed string
+	err = s.db.QueryRowContext(ctx, `SELECT MAX(indexed_at) FROM file_index_state`).Scan(&lastIndexed)
+	if err == nil && lastIndexed != "" {
+		stats.LastIndexedAt = lastIndexed
+	}
 
 	return stats, nil
 }

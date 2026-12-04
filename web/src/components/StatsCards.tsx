@@ -54,12 +54,23 @@ export default function StatsCards() {
 
   const functionCount = (stats.nodes_by_kind["function"] || 0) + (stats.nodes_by_kind["method"] || 0);
 
-  // File count = number of module nodes (one module per file)
-  const fileCount = stats.nodes_by_kind["module"] || 0;
+  // File count from dedicated query, fallback to module count
+  const fileCount = stats.file_count || stats.nodes_by_kind["module"] || 0;
 
   // Kind breakdown for bar
   const kindEntries = Object.entries(stats.nodes_by_kind).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
   const kindTotal = kindEntries.reduce((s, [, v]) => s + v, 0);
+
+  // Edge kind breakdown
+  const edgeEntries = Object.entries(stats.edges_by_kind || {}).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+  const edgeTotal = edgeEntries.reduce((s, [, v]) => s + v, 0);
+
+  const EDGE_COLORS: Record<string, string> = {
+    calls: "#3b82f6",
+    imports: "#f97316",
+    inherits: "#22c55e",
+    contains: "#555555",
+  };
 
   const KIND_COLORS: Record<string, string> = {
     function: "#3b82f6",
@@ -83,6 +94,7 @@ export default function StatsCards() {
             <span className="text-xs" style={{ color: "var(--text-muted)" }}>Total Edges</span>
           </div>
           <div className="text-xl font-bold">{stats.total_edges}</div>
+          <div className="text-xs mt-1" style={{ color: "var(--text-muted)" }}>calls, imports, inherits</div>
         </button>
 
         {/* Total Nodes */}
@@ -96,6 +108,7 @@ export default function StatsCards() {
             <span className="text-xs" style={{ color: "var(--text-muted)" }}>Total Nodes</span>
           </div>
           <div className="text-xl font-bold">{stats.total_nodes}</div>
+          <div className="text-xs mt-1" style={{ color: "var(--text-muted)" }}>functions, classes, methods, modules</div>
         </button>
 
         {/* Functions - clickable to search */}
@@ -175,6 +188,60 @@ export default function StatsCards() {
               />
             ))}
           </div>
+        </div>
+      )}
+
+      {/* Edge kind breakdown bar */}
+      {edgeTotal > 0 && (
+        <div className="p-3 rounded-lg border" style={{ background: "var(--bg-card)", borderColor: "var(--border)" }}>
+          <div className="flex items-center gap-3 mb-2">
+            <span className="text-xs" style={{ color: "var(--text-muted)" }}>Edges by kind</span>
+            <div className="flex gap-2 ml-auto">
+              {edgeEntries.map(([kind, count]) => (
+                <span key={kind} className="flex items-center gap-1 text-xs">
+                  <span className="w-2 h-2 rounded-full" style={{ background: EDGE_COLORS[kind] || "#888" }} />
+                  <span style={{ color: "var(--text-muted)" }}>{kind}</span>
+                  <span className="font-medium">{count}</span>
+                </span>
+              ))}
+            </div>
+          </div>
+          <div className="flex h-2 rounded-full overflow-hidden" style={{ background: "var(--border)" }}>
+            {edgeEntries.map(([kind, count]) => (
+              <div
+                key={kind}
+                style={{
+                  width: `${(count / edgeTotal) * 100}%`,
+                  background: EDGE_COLORS[kind] || "#888",
+                }}
+              />
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Indexed directories and timestamp */}
+      {(stats.directory_roots?.length > 0 || stats.last_indexed_at) && (
+        <div className="flex items-center gap-3 flex-wrap text-xs" style={{ color: "var(--text-muted)" }}>
+          {stats.directory_roots?.length > 0 && (
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span>Indexed:</span>
+              {stats.directory_roots.map((dir) => (
+                <span
+                  key={dir}
+                  className="px-2 py-0.5 rounded-full"
+                  style={{ background: "var(--bg-card)", border: "1px solid var(--border)" }}
+                >
+                  {dir}/
+                </span>
+              ))}
+            </div>
+          )}
+          {stats.last_indexed_at && (
+            <span className="ml-auto">
+              Last indexed: {new Date(stats.last_indexed_at).toLocaleString()}
+            </span>
+          )}
         </div>
       )}
     </div>

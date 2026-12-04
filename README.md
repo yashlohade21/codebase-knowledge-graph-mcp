@@ -1,6 +1,6 @@
 # Codebase Knowledge Graph MCP Server
 
-An MCP (Model Context Protocol) server that indexes any Python or TypeScript codebase into a queryable knowledge graph. AI coding agents and humans can then ask questions like "what calls this function?", "what breaks if I change this?", or "show me dead code."
+An MCP (Model Context Protocol) server that indexes your codebase into a queryable knowledge graph. AI coding agents and humans can then ask questions like "what calls this function?", "what breaks if I change this?", "show me dead code", or "give me full context before I edit this."
 
 **Works with:** Claude Desktop, Claude Code, Cursor, VS Code + Copilot — any tool that supports MCP.
 
@@ -10,15 +10,15 @@ An MCP (Model Context Protocol) server that indexes any Python or TypeScript cod
 
 ## What It Does
 
-You point it at your codebase. It reads every `.py` and `.ts` file, understands the structure (functions, classes, imports, calls, inheritance), and stores the relationships in an embedded SQLite database. Then you query it.
+You point it at your codebase. It parses every source file using tree-sitter, extracts the structure (functions, classes, methods, imports, calls, inheritance, decorators, interface implementations), and stores the relationships in an embedded SQLite database. Then you query it.
 
 ```
 codegraph-server (single Go binary)
 ├── SQLite (embedded, file at .codegraph/graph.db)
-├── Tree-sitter indexer (Go, built-in)
+├── Tree-sitter indexer (15 languages, built-in)
 ├── MCP stdio (JSON-RPC over stdin/stdout for AI agents)
 ├── HTTP server on :8080
-│   ├── /api/* — REST API (7 tools + stats + graph + index)
+│   ├── /api/* — REST API (10 tools + stats + graph + index)
 │   └── /* — embedded static web UI
 ```
 
@@ -26,9 +26,11 @@ codegraph-server (single Go binary)
 
 ---
 
-## 7 Tools Available
+## 10 Tools Available
 
 Once indexed, AI agents (or the web UI) can use these tools:
+
+### Analysis Tools
 
 | Tool | What it answers | Example |
 |------|----------------|---------|
@@ -39,6 +41,40 @@ Once indexed, AI agents (or the web UI) can use these tools:
 | `get_dependency_cycles` | "Are there circular imports?" | `get_dependency_cycles()` |
 | `get_critical_files` | "Which files are most important?" | `get_critical_files(10)` |
 | `search_symbols` | "Find something by name" | `search_symbols("user", kind="function")` |
+
+### Context Tools (for AI agents)
+
+| Tool | What it answers | Example |
+|------|----------------|---------|
+| `get_function_signature` | "What are this function's params, return type, and docstring?" | `get_function_signature("create_user")` |
+| `get_module_dependencies` | "What does this file import, and what imports it?" | `get_module_dependencies("src/auth.py")` |
+| `get_context_for_edit` | "Give me everything I need before editing this function" | `get_context_for_edit("validate_input")` |
+
+`get_context_for_edit` returns the function's signature, docstring, callers, callees, parent class, sibling methods, impact summary, and all other symbols in the same file — everything an AI agent needs to make a safe edit.
+
+---
+
+## Languages Supported
+
+15 languages with tree-sitter parsers built into the binary:
+
+| Language | Extensions | Extracts |
+|----------|-----------|----------|
+| **Python** | `.py` | functions, classes, methods, imports, calls, inheritance, decorators, async functions |
+| **TypeScript** | `.ts`, `.tsx` | functions, arrow functions, classes, methods, imports, exports, calls, heritage, decorators, class field methods |
+| **JavaScript** | `.js`, `.jsx` | functions, arrow functions, classes, methods, imports, calls |
+| **Go** | `.go` | functions, methods, structs, interfaces, imports, calls, interface satisfaction |
+| **Java** | `.java` | classes, methods, imports, calls, inheritance |
+| **C** | `.c`, `.h` | functions, calls, includes |
+| **C++** | `.cpp`, `.hpp`, `.cc`, `.cxx` | functions, classes, methods, calls, includes, inheritance |
+| **Rust** | `.rs` | functions, structs, impls, traits, calls, use declarations |
+| **Ruby** | `.rb` | classes, modules, methods, calls, requires |
+| **C#** | `.cs` | classes, methods, using directives, calls, inheritance |
+| **PHP** | `.php` | classes, functions, methods, calls, use/require |
+| **Swift** | `.swift` | classes, structs, functions, methods, calls, imports |
+| **Kotlin** | `.kt`, `.kts` | classes, functions, methods, calls, imports |
+| **Scala** | `.scala` | classes, objects, traits, methods, calls, imports |
+| **Lua** | `.lua` | functions, calls, requires |
 
 ---
 
@@ -82,7 +118,7 @@ cd server && go build -o codegraph-server .
 
 ### Claude Desktop
 
-Add to `claude_desktop_config.json` (Settings → Developer):
+Add to `claude_desktop_config.json` (Settings > Developer):
 
 ```json
 {
@@ -133,10 +169,10 @@ Replace `/path/to/codegraph-server` with the actual binary path.
 Open **http://localhost:8080** to use the web dashboard:
 
 - **Dashboard** — stats overview (node/edge counts, language breakdown) + interactive graph preview
-- **Graph Explorer** — full-screen force-directed graph. Drag, zoom, click nodes
-- **7 Tool Pages** — form-based UI for each tool with formatted results
-- **Search** — fuzzy symbol search
-- **Setup / Re-index** — trigger indexing from the browser
+- **Graph Explorer** — full-screen force-directed graph visualization (drag, zoom, click nodes)
+- **Tool Pages** — form-based UI for each tool with formatted results
+- **Search** — symbol search across the entire graph
+- **Setup / Re-index** — select languages and trigger indexing from the browser
 
 ---
 
@@ -144,20 +180,33 @@ Open **http://localhost:8080** to use the web dashboard:
 
 On first query or via the web UI, the server indexes your codebase:
 
-1. Walks your project directory, skipping `.git`, `node_modules`, `__pycache__`, `venv`, etc.
-2. Parses each `.py`/`.ts`/`.tsx` file using tree-sitter (built into the binary)
-3. Extracts **nodes** (functions, classes, methods, modules) and **edges** (calls, imports, inheritance)
+1. Walks your project directory, skipping `.git`, `node_modules`, `__pycache__`, `venv`, `vendor`, `dist`, `build`, etc.
+2. Parses each source file using tree-sitter (built into the binary)
+3. Extracts **nodes** (functions, classes, methods, modules) and **edges** (calls, imports, inheritance, decorators, interface implementations)
 4. Stores everything in SQLite at `.codegraph/graph.db`
-5. Resolves deferred edges (two-phase: exact name match, then qualified name match)
+5. Resolves edges in 4 passes with confidence scoring:
+   - Same file, exact name match (confidence 1.0)
+   - Same language, exact name match (confidence 0.9)
+   - Qualified name suffix match, most specific first (confidence 0.75)
+   - Any name match, last resort (confidence 0.5)
+6. The call graph filters out edges with confidence below 0.6
 
 **Incremental:** Files are SHA-256 hashed. Unchanged files are skipped on re-index.
 
 ---
 
-## Languages Supported
+## REST API
 
-- **Python** — `.py` files (functions, classes, methods, imports, calls, inheritance)
-- **TypeScript** — `.ts`, `.tsx` files (functions, arrow functions, classes, methods, imports, exports, calls)
+The HTTP server exposes these endpoints:
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/api/stats` | Node/edge counts, language breakdown |
+| `GET` | `/api/graph` | Full graph (all nodes + edges) |
+| `POST` | `/api/tools/{name}` | Invoke any tool by name (JSON body = tool args) |
+| `POST` | `/api/index` | Start indexing (`{"path": "/your/project", "languages": ["python","go"]}`) |
+| `GET` | `/api/index/status` | Poll indexing progress |
+| `POST` | `/api/index/cancel` | Cancel a running indexing job |
 
 ---
 
@@ -194,6 +243,13 @@ cp -r web/out server/web/out
 
 # Run server
 cd server && go run .
+```
+
+### Run Tests
+
+```bash
+cd server
+go test ./indexer/... -v
 ```
 
 ### Docker (optional)

@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import { api, type CycleEntry } from "@/lib/api";
-import ToolPanel, { ResultSection, InputField, SubmitButton } from "@/components/ToolPanel";
+import ToolPanel, { ResultSection, SummaryBar, InputField, SubmitButton } from "@/components/ToolPanel";
 import { getNodeColor } from "@/lib/graphUtils";
 
 function CycleRing({ cycle, index }: { cycle: CycleEntry; index: number }) {
@@ -130,9 +130,11 @@ export default function CyclesPage() {
       {error && <div className="mt-4 text-sm" style={{ color: "var(--red)" }}>{error}</div>}
 
       {results && results.length > 0 && (
-        <div className="mt-4 text-xs" style={{ color: "var(--text-muted)" }}>
-          Found {results.length} dependency cycle{results.length !== 1 ? "s" : ""}
-        </div>
+        <SummaryBar>
+          <span className="font-medium">Found {results.length} cycle{results.length !== 1 ? "s" : ""}</span>
+          <span>·</span>
+          <span>involving {results.reduce((s, c) => s + c.nodes.length, 0)} nodes</span>
+        </SummaryBar>
       )}
 
       <ResultSection loading={loading} empty={results !== null && results.length === 0}>

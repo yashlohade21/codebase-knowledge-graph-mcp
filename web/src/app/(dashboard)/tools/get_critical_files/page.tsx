@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { api, type CriticalFile } from "@/lib/api";
-import ToolPanel, { ResultSection, InputField, SubmitButton } from "@/components/ToolPanel";
+import ToolPanel, { ResultSection, SummaryBar, InputField, SubmitButton } from "@/components/ToolPanel";
 
 export default function CriticalFilesPage() {
   const [topN, setTopN] = useState("10");
@@ -29,6 +29,18 @@ export default function CriticalFilesPage() {
       </div>
 
       {error && <div className="mt-4 text-sm" style={{ color: "var(--red)" }}>{error}</div>}
+
+      {results && results.length > 0 && (
+        <SummaryBar>
+          <span className="font-medium">Showing top {results.length} files by PageRank</span>
+          {results[0] && (
+            <>
+              <span>·</span>
+              <span>highest: {results[0].file_path} ({results[0].score.toFixed(4)})</span>
+            </>
+          )}
+        </SummaryBar>
+      )}
 
       <ResultSection loading={loading} empty={results !== null && results.length === 0}>
         {results?.map((file, i) => (

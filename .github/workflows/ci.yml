@@ -1,0 +1,34 @@
+name: CI Tests
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22.x"
+          cache-dependency-path: server/go.sum
+
+      - name: Install gcc-13
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-13
+
+      - name: Run tests
+        working-directory: server
+        env:
+          CC: gcc-13
+          CGO_CFLAGS: "-O1"
+          GOGC: "off"
+        run: |
+          go test -p 1 -vet=off \
+            -gcflags="github.com/yashlohade21/codebase-knowledge-graph-mcp/server/indexer=-N -l" \
+            ./indexer/... -v

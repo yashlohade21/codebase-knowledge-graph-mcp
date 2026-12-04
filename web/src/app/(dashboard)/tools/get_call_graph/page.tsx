@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation";
 import dynamic from "next/dynamic";
 import { ChevronRight, ChevronDown } from "lucide-react";
 import { api, type CallGraphEntry, type Node } from "@/lib/api";
-import ToolPanel, { ResultSection, SearchableInput, InputField, SubmitButton } from "@/components/ToolPanel";
+import ToolPanel, { ResultSection, SummaryBar, SearchableInput, InputField, SubmitButton } from "@/components/ToolPanel";
 import { getNodeColor } from "@/lib/graphUtils";
 
 const ForceGraph2D = dynamic(() => import("react-force-graph-2d"), { ssr: false });
@@ -154,6 +154,16 @@ function CallGraphInner() {
       </div>
 
       {error && <div className="mt-4 text-sm" style={{ color: "var(--red)" }}>{error}</div>}
+
+      {results !== null && results.length > 0 && (
+        <SummaryBar>
+          <span className="font-medium">{results.length} nodes in call tree</span>
+          <span>·</span>
+          <span>{new Set(results.map((r) => r.node.file_path)).size} files</span>
+          <span>·</span>
+          <span>max depth {Math.max(...results.map((r) => r.depth))}</span>
+        </SummaryBar>
+      )}
 
       {results !== null && results.length > 0 && (
         <div className="mt-4 flex gap-1">

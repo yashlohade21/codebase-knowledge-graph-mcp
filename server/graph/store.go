@@ -58,11 +58,14 @@ type SearchResult struct {
 
 // Stats holds aggregate counts for the dashboard
 type Stats struct {
-	NodesByKind     map[string]int `json:"nodes_by_kind"`
-	EdgesByKind     map[string]int `json:"edges_by_kind"`
+	NodesByKind       map[string]int `json:"nodes_by_kind"`
+	EdgesByKind       map[string]int `json:"edges_by_kind"`
 	LanguageBreakdown map[string]int `json:"language_breakdown"`
-	TotalNodes      int            `json:"total_nodes"`
-	TotalEdges      int            `json:"total_edges"`
+	TotalNodes        int            `json:"total_nodes"`
+	TotalEdges        int            `json:"total_edges"`
+	FileCount         int            `json:"file_count"`
+	DirectoryRoots    []string       `json:"directory_roots"`
+	LastIndexedAt     string         `json:"last_indexed_at,omitempty"`
 }
 
 // FunctionSignatureResult is the result of GetFunctionSignature

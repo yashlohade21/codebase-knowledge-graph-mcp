@@ -121,8 +121,14 @@ func (h *HTTPHandler) handleToolCall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Unwrap ToolResult for HTTP — web UI expects raw data
+	responseData := result
+	if tr, ok := result.(ToolResult); ok {
+		responseData = tr.Data
+	}
+
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(result)
+	json.NewEncoder(w).Encode(responseData)
 }
 
 func (h *HTTPHandler) handleIndex(w http.ResponseWriter, r *http.Request) {

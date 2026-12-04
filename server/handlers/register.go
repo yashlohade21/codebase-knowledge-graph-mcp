@@ -4,9 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/yashlohade21/codebase-knowledge-graph-mcp/server/graph"
 )
+
+// ToolResult wraps a tool's data with a human-readable summary for MCP output.
+type ToolResult struct {
+	Summary string      `json:"summary"`
+	Data    interface{} `json:"data"`
+}
 
 // ToolDefinition describes an MCP tool
 type ToolDefinition struct {
@@ -231,7 +238,20 @@ func (h *Handler) handleCallGraph(ctx context.Context, args json.RawMessage) (in
 	if params.Depth == 0 {
 		params.Depth = 3
 	}
-	return h.store.GetCallGraph(ctx, params.Function, params.Depth)
+	data, err := h.store.GetCallGraph(ctx, params.Function, params.Depth)
+	if err != nil {
+		return nil, err
+	}
+	files := make(map[string]bool)
+	maxDepth := 0
+	for _, e := range data {
+		files[e.Node.FilePath] = true
+		if e.Depth > maxDepth {
+			maxDepth = e.Depth
+		}
+	}
+	summary := fmt.Sprintf("Call graph for '%s': %d functions across %d files, max depth %d", params.Function, len(data), len(files), maxDepth)
+	return ToolResult{Summary: summary, Data: data}, nil
 }
 
 func (h *Handler) handleCallers(ctx context.Context, args json.RawMessage) (interface{}, error) {
@@ -241,7 +261,16 @@ func (h *Handler) handleCallers(ctx context.Context, args json.RawMessage) (inte
 	if err := json.Unmarshal(args, &params); err != nil {
 		return nil, fmt.Errorf("invalid args: %w", err)
 	}
-	return h.store.GetCallers(ctx, params.Function)
+	data, err := h.store.GetCallers(ctx, params.Function)
+	if err != nil {
+		return nil, err
+	}
+	files := make(map[string]bool)
+	for _, n := range data {
+		files[n.FilePath] = true
+	}
+	summary := fmt.Sprintf("Found %d callers of '%s' across %d files", len(data), params.Function, len(files))
+	return ToolResult{Summary: summary, Data: data}, nil
 }
 
 func (h *Handler) handleChangeImpact(ctx context.Context, args json.RawMessage) (interface{}, error) {
@@ -255,7 +284,23 @@ func (h *Handler) handleChangeImpact(ctx context.Context, args json.RawMessage) 
 	if params.ChangeType == "" {
 		params.ChangeType = "behavior"
 	}
-	return h.store.GetChangeImpact(ctx, params.Function, params.ChangeType)
+	data, err := h.store.GetChangeImpact(ctx, params.Function, params.ChangeType)
+	if err != nil {
+		return nil, err
+	}
+	high, med, low := 0, 0, 0
+	for _, e := range data {
+		switch e.Severity {
+		case "high":
+			high++
+		case "medium":
+			med++
+		default:
+			low++
+		}
+	}
+	summary := fmt.Sprintf("Impact of changing '%s': %d high, %d medium, %d low severity", params.Function, high, med, low)
+	return ToolResult{Summary: summary, Data: data}, nil
 }
 
 func (h *Handler) handleDeadCode(ctx context.Context, args json.RawMessage) (interface{}, error) {
@@ -265,7 +310,16 @@ func (h *Handler) handleDeadCode(ctx context.Context, args json.RawMessage) (int
 	if err := json.Unmarshal(args, &params); err != nil {
 		return nil, fmt.Errorf("invalid args: %w", err)
 	}
-	return h.store.FindDeadCode(ctx, params.Scope)
+	data, err := h.store.FindDeadCode(ctx, params.Scope)
+	if err != nil {
+		return nil, err
+	}
+	files := make(map[string]bool)
+	for _, n := range data {
+		files[n.FilePath] = true
+	}
+	summary := fmt.Sprintf("Found %d potentially dead functions across %d files", len(data), len(files))
+	return ToolResult{Summary: summary, Data: data}, nil
 }
 
 func (h *Handler) handleCycles(ctx context.Context, args json.RawMessage) (interface{}, error) {
@@ -275,7 +329,16 @@ func (h *Handler) handleCycles(ctx context.Context, args json.RawMessage) (inter
 	if err := json.Unmarshal(args, &params); err != nil {
 		return nil, fmt.Errorf("invalid args: %w", err)
 	}
-	return h.store.GetDependencyCycles(ctx, params.Scope)
+	data, err := h.store.GetDependencyCycles(ctx, params.Scope)
+	if err != nil {
+		return nil, err
+	}
+	totalNodes := 0
+	for _, c := range data {
+		totalNodes += len(c.Nodes)
+	}
+	summary := fmt.Sprintf("Found %d dependency cycles involving %d nodes", len(data), totalNodes)
+	return ToolResult{Summary: summary, Data: data}, nil
 }
 
 func (h *Handler) handleCriticalFiles(ctx context.Context, args json.RawMessage) (interface{}, error) {
@@ -288,7 +351,16 @@ func (h *Handler) handleCriticalFiles(ctx context.Context, args json.RawMessage)
 	if params.TopN == 0 {
 		params.TopN = 10
 	}
-	return h.store.GetCriticalFiles(ctx, params.TopN)
+	data, err := h.store.GetCriticalFiles(ctx, params.TopN)
+	if err != nil {
+		return nil, err
+	}
+	highest := ""
+	if len(data) > 0 {
+		highest = fmt.Sprintf(" (highest: %s, score %.4f)", data[0].FilePath, data[0].Score)
+	}
+	summary := fmt.Sprintf("Top %d critical files%s", len(data), highest)
+	return ToolResult{Summary: summary, Data: data}, nil
 }
 
 func (h *Handler) handleSearch(ctx context.Context, args json.RawMessage) (interface{}, error) {
@@ -299,7 +371,24 @@ func (h *Handler) handleSearch(ctx context.Context, args json.RawMessage) (inter
 	if err := json.Unmarshal(args, &params); err != nil {
 		return nil, fmt.Errorf("invalid args: %w", err)
 	}
-	return h.store.SearchSymbols(ctx, params.Query, params.Kind)
+	data, err := h.store.SearchSymbols(ctx, params.Query, params.Kind)
+	if err != nil {
+		return nil, err
+	}
+	kindCounts := make(map[string]int)
+	for _, r := range data {
+		kindCounts[r.Node.Kind]++
+	}
+	var parts []string
+	for k, v := range kindCounts {
+		parts = append(parts, fmt.Sprintf("%d %ss", v, k))
+	}
+	breakdown := ""
+	if len(parts) > 0 {
+		breakdown = " (" + strings.Join(parts, ", ") + ")"
+	}
+	summary := fmt.Sprintf("Found %d symbols matching '%s'%s", len(data), params.Query, breakdown)
+	return ToolResult{Summary: summary, Data: data}, nil
 }
 
 func (h *Handler) handleFunctionSignature(ctx context.Context, args json.RawMessage) (interface{}, error) {
@@ -309,7 +398,24 @@ func (h *Handler) handleFunctionSignature(ctx context.Context, args json.RawMess
 	if err := json.Unmarshal(args, &params); err != nil {
 		return nil, fmt.Errorf("invalid args: %w", err)
 	}
-	return h.store.GetFunctionSignature(ctx, params.Function)
+	data, err := h.store.GetFunctionSignature(ctx, params.Function)
+	if err != nil {
+		return nil, err
+	}
+	n := data.Node
+	sig := n.Name
+	if n.Params != "" {
+		sig += "(" + n.Params + ")"
+	}
+	if n.ReturnType != "" {
+		sig += " → " + n.ReturnType
+	}
+	lineRange := fmt.Sprintf("%d", n.LineStart)
+	if n.LineEnd > n.LineStart {
+		lineRange = fmt.Sprintf("%d-%d", n.LineStart, n.LineEnd)
+	}
+	summary := fmt.Sprintf("%s in %s:%s [%s %s]", sig, n.FilePath, lineRange, n.Language, n.Kind)
+	return ToolResult{Summary: summary, Data: data}, nil
 }
 
 func (h *Handler) handleModuleDependencies(ctx context.Context, args json.RawMessage) (interface{}, error) {
@@ -319,7 +425,13 @@ func (h *Handler) handleModuleDependencies(ctx context.Context, args json.RawMes
 	if err := json.Unmarshal(args, &params); err != nil {
 		return nil, fmt.Errorf("invalid args: %w", err)
 	}
-	return h.store.GetModuleDependencies(ctx, params.FilePath)
+	data, err := h.store.GetModuleDependencies(ctx, params.FilePath)
+	if err != nil {
+		return nil, err
+	}
+	summary := fmt.Sprintf("%s: %d symbols, imports %d modules, imported by %d modules",
+		params.FilePath, len(data.Symbols), len(data.Imports), len(data.ImportedBy))
+	return ToolResult{Summary: summary, Data: data}, nil
 }
 
 func (h *Handler) handleContextForEdit(ctx context.Context, args json.RawMessage) (interface{}, error) {
@@ -333,5 +445,12 @@ func (h *Handler) handleContextForEdit(ctx context.Context, args json.RawMessage
 	if params.Depth == 0 {
 		params.Depth = 2
 	}
-	return h.store.GetContextForEdit(ctx, params.Function, params.Depth)
+	data, err := h.store.GetContextForEdit(ctx, params.Function, params.Depth)
+	if err != nil {
+		return nil, err
+	}
+	is := data.ImpactSummary
+	summary := fmt.Sprintf("Context for '%s': %d callers, %d callees, impact: %dH/%dM/%dL",
+		params.Function, len(data.Callers), len(data.Callees), is.High, is.Medium, is.Low)
+	return ToolResult{Summary: summary, Data: data}, nil
 }

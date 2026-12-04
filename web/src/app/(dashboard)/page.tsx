@@ -57,7 +57,10 @@ export default function Dashboard() {
       <StatsCards />
 
       <div>
-        <h3 className="text-lg font-semibold mb-3">Graph Preview</h3>
+        <h3 className="text-lg font-semibold mb-1">Graph Preview</h3>
+        <p className="text-sm mb-3" style={{ color: "var(--text-muted)" }}>
+          This graph maps how your code connects: function calls, imports, and inheritance.
+        </p>
         <div
           className="rounded-lg border overflow-hidden"
           style={{ background: "var(--bg-card)", borderColor: "var(--border)", height: 400 }}

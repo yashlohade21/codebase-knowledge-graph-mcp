@@ -1,6 +1,6 @@
 {
   "name": "codegraph-server",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "MCP server that indexes codebases into a queryable knowledge graph. Works with Claude Desktop, Claude Code, Cursor, and any MCP-compatible tool.",
   "keywords": [
     "mcp",

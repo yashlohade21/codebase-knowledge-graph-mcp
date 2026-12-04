@@ -427,6 +427,62 @@ func resolveEdges(ctx context.Context, db *sql.DB) (int64, error) {
 	return total, nil
 }
 
+// IndexFile re-indexes a single file: deletes old data, parses, inserts, and resolves edges.
+// rootPath is the project root used to compute the relative path.
+func IndexFile(ctx context.Context, db *sql.DB, rootPath, absPath string) error {
+	relPath, err := filepath.Rel(rootPath, absPath)
+	if err != nil {
+		relPath = absPath
+	}
+	relPath = filepath.ToSlash(relPath)
+
+	ext := filepath.Ext(absPath)
+	lang, ok := extMap[ext]
+	if !ok {
+		return fmt.Errorf("unsupported file extension: %s", ext)
+	}
+
+	source, err := os.ReadFile(absPath)
+	if err != nil {
+		return fmt.Errorf("read file: %w", err)
+	}
+
+	hash := hexSHA256(source)
+
+	unchanged, err := isFileUnchanged(ctx, db, relPath, hash)
+	if err != nil {
+		return fmt.Errorf("check file state: %w", err)
+	}
+	if unchanged {
+		return nil
+	}
+
+	if err := deleteFileData(ctx, db, relPath); err != nil {
+		return fmt.Errorf("delete old data: %w", err)
+	}
+
+	result, err := parseFile(string(source), lang, relPath)
+	if err != nil {
+		return fmt.Errorf("parse: %w", err)
+	}
+
+	if err := insertNodes(ctx, db, result.Nodes); err != nil {
+		return fmt.Errorf("insert nodes: %w", err)
+	}
+
+	if err := insertEdges(ctx, db, result.Edges); err != nil {
+		return fmt.Errorf("insert edges: %w", err)
+	}
+
+	if err := updateFileState(ctx, db, relPath, hash); err != nil {
+		return fmt.Errorf("update state: %w", err)
+	}
+
+	// Re-resolve edges for the whole graph
+	_, err = resolveEdges(ctx, db)
+	return err
+}
+
 func updateFileState(ctx context.Context, db *sql.DB, filePath, hash string) error {
 	_, err := db.ExecContext(ctx,
 		`INSERT INTO file_index_state (file_path, file_hash)

@@ -10,7 +10,9 @@ import {
   filterNodes,
   getMostConnected,
   getNodeColor,
+  getEdgeColor,
   type GraphNode,
+  type GraphLink,
   type ForceGraphData,
   type FileGraphData,
 } from "@/lib/graphUtils";
@@ -108,6 +110,11 @@ export default function GraphViewer({ width, height, mini = false }: Props) {
         qualifiedName: f.name,
         color: "#6366f1",
         val: Math.max(3, Math.sqrt(f.nodeCount) * 3),
+        lineStart: 0,
+        lineEnd: 0,
+        params: "",
+        returnType: "",
+        docstring: "",
       })),
       links: fileGraphData.links.map((l) => ({
         source: l.source,
@@ -172,14 +179,64 @@ export default function GraphViewer({ width, height, mini = false }: Props) {
       ctx.fill();
 
       if (!mini && r > 2) {
+        const label = node.params
+          ? `${node.name}(${node.params.length > 20 ? "..." : node.params})`
+          : node.name;
         ctx.font = `${Math.max(2, r * 0.8)}px sans-serif`;
         ctx.textAlign = "center";
         ctx.textBaseline = "top";
         ctx.fillStyle = "rgba(255,255,255,0.7)";
-        ctx.fillText(node.name, x, y + r + 1);
+        ctx.fillText(label, x, y + r + 1);
       }
     },
     [mini, highlightNodeId]
+  );
+
+  // Edge counts for selected node
+  const edgeCounts = useMemo(() => {
+    if (!selected || !forceData) return { in: 0, out: 0 };
+    return {
+      in: forceData.links.filter((l) => {
+        const tid = typeof l.target === "object" ? (l.target as GraphNode).id : l.target;
+        return tid === selected.id;
+      }).length,
+      out: forceData.links.filter((l) => {
+        const sid = typeof l.source === "object" ? (l.source as GraphNode).id : l.source;
+        return sid === selected.id;
+      }).length,
+    };
+  }, [selected, forceData]);
+
+  // Tooltip for node hover
+  const nodeLabel = useCallback((node: GraphNode) => {
+    const sig = node.params ? `${node.name}(${node.params})` : node.name;
+    const ret = node.returnType ? ` → ${node.returnType}` : "";
+    const doc = node.docstring
+      ? `<br/><span style="color:#aaa;font-style:italic">${node.docstring.slice(0, 120)}${node.docstring.length > 120 ? "..." : ""}</span>`
+      : "";
+    return `<div style="background:#1e1e2e;border:1px solid #444;border-radius:6px;padding:8px 10px;max-width:320px;font-size:12px;color:#e0e0e0">
+      <b style="color:#fff">${sig}${ret}</b><br/>
+      <span style="color:#888">${node.kind} · ${node.language} · ${node.filePath}${node.lineStart ? ":" + node.lineStart : ""}</span>
+      ${doc}
+    </div>`;
+  }, []);
+
+  // Draw edge kind labels at midpoints
+  const linkCanvasObject = useCallback(
+    (link: GraphLink & { source: { x?: number; y?: number }; target: { x?: number; y?: number } }, ctx: CanvasRenderingContext2D) => {
+      const sx = link.source.x ?? 0;
+      const sy = link.source.y ?? 0;
+      const tx = link.target.x ?? 0;
+      const ty = link.target.y ?? 0;
+      const mx = (sx + tx) / 2;
+      const my = (sy + ty) / 2;
+      ctx.font = "2px sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = link.color || "#555";
+      ctx.fillText(link.kind, mx, my);
+    },
+    []
   );
 
   const totalNodes = rawNodes.length;
@@ -306,7 +363,10 @@ export default function GraphViewer({ width, height, mini = false }: Props) {
             ctx.fillStyle = color;
             ctx.fill();
           }) as never}
+          nodeLabel={(!mini ? nodeLabel : undefined) as never}
           onNodeClick={handleNodeClick as never}
+          linkCanvasObjectMode={(!mini && viewMode === "node" ? (() => "after") : undefined) as never}
+          linkCanvasObject={(!mini && viewMode === "node" ? linkCanvasObject : undefined) as never}
           linkColor={((link: { color?: string }) => link.color || "#555") as never}
           linkWidth={viewMode === "file" ? 1.5 : 0.5}
           linkDirectionalArrowLength={mini ? 0 : 3}
@@ -319,7 +379,7 @@ export default function GraphViewer({ width, height, mini = false }: Props) {
         />
       )}
 
-      {!mini && <NodeDetails node={selected} onClose={() => setSelected(null)} />}
+      {!mini && <NodeDetails node={selected} onClose={() => setSelected(null)} edgeCounts={edgeCounts} />}
 
       {/* Bottom bar: legend + node count */}
       {!mini && (
@@ -327,19 +387,32 @@ export default function GraphViewer({ width, height, mini = false }: Props) {
           className="absolute bottom-4 left-4 right-4 flex items-center justify-between px-3 py-2 rounded-lg text-xs"
           style={{ background: "var(--bg-card)", border: "1px solid var(--border)" }}
         >
-          <div className="flex gap-3">
+          <div className="flex gap-3 flex-wrap">
             {viewMode === "node" ? (
-              [
-                { label: "Function", color: "#3b82f6" },
-                { label: "Class", color: "#22c55e" },
-                { label: "Method", color: "#a855f7" },
-                { label: "Module", color: "#f97316" },
-              ].map(({ label, color }) => (
-                <span key={label} className="flex items-center gap-1">
-                  <span className="w-2 h-2 rounded-full" style={{ background: color }} />
-                  {label}
-                </span>
-              ))
+              <>
+                {[
+                  { label: "Function", color: "#3b82f6" },
+                  { label: "Class", color: "#22c55e" },
+                  { label: "Method", color: "#a855f7" },
+                  { label: "Module", color: "#f97316" },
+                ].map(({ label, color }) => (
+                  <span key={label} className="flex items-center gap-1">
+                    <span className="w-2 h-2 rounded-full" style={{ background: color }} />
+                    {label}
+                  </span>
+                ))}
+                <span style={{ color: "var(--border)" }}>|</span>
+                {[
+                  { label: "calls", color: "#3b82f6", dashed: false },
+                  { label: "imports", color: "#f97316", dashed: true },
+                  { label: "inherits", color: "#22c55e", dashed: true },
+                ].map(({ label, color, dashed }) => (
+                  <span key={label} className="flex items-center gap-1">
+                    <span style={{ width: 16, height: 0, borderTop: `2px ${dashed ? "dashed" : "solid"} ${color}`, display: "inline-block" }} />
+                    {label}
+                  </span>
+                ))}
+              </>
             ) : (
               <span className="flex items-center gap-1">
                 <span className="w-2 h-2 rounded-full" style={{ background: "#6366f1" }} />

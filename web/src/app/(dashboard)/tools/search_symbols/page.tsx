@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { api, type SearchResult } from "@/lib/api";
-import ToolPanel, { ResultSection, NodeCard, InputField, SelectField, SubmitButton } from "@/components/ToolPanel";
+import ToolPanel, { ResultSection, SummaryBar, NodeCard, InputField, SelectField, SubmitButton } from "@/components/ToolPanel";
 
 export default function SearchPage() {
   const [query, setQuery] = useState("");
@@ -44,6 +44,18 @@ export default function SearchPage() {
       </div>
 
       {error && <div className="mt-4 text-sm" style={{ color: "var(--red)" }}>{error}</div>}
+
+      {results && results.length > 0 && (() => {
+        const kindCounts: Record<string, number> = {};
+        results.forEach((r) => { kindCounts[r.node.kind] = (kindCounts[r.node.kind] || 0) + 1; });
+        const breakdown = Object.entries(kindCounts).map(([k, v]) => `${v} ${k}s`).join(", ");
+        return (
+          <SummaryBar>
+            <span className="font-medium">{results.length} results</span>
+            {breakdown && <><span>·</span><span>{breakdown}</span></>}
+          </SummaryBar>
+        );
+      })()}
 
       <ResultSection loading={loading} empty={results !== null && results.length === 0}>
         {results?.map((r) => (

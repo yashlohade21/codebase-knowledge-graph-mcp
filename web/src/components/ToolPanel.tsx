@@ -21,6 +21,17 @@ export default function ToolPanel({ title, description, children }: Props) {
   );
 }
 
+export function SummaryBar({ children }: { children: ReactNode }) {
+  return (
+    <div
+      className="mt-4 px-3 py-2 rounded-lg text-xs flex items-center gap-2 flex-wrap"
+      style={{ background: "var(--bg-card)", border: "1px solid var(--border)", color: "var(--text-muted)" }}
+    >
+      {children}
+    </div>
+  );
+}
+
 export function ResultSection({ children, loading, empty }: {
   children: ReactNode;
   loading?: boolean;
